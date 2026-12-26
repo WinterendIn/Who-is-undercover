@@ -7,11 +7,11 @@
 <link rel="icon" href="data:," />
 <title>谁是卧底</title>
 <meta property="og:title" content="谁是卧底">
-<meta property="og:description" content="群聊开局，点开直接玩，不用注册登录。抽卡定身份、轮流发言、@提问、投票淘汰。">
+<meta property="og:description" content="群聊开局，点开直接玩，不用注册登录。抽卡定身份、轮流发言、@提问、投票淘汰，支持发语音和语音转文字。">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://winterendin.github.io/Who-is-undercover/cover.jpg">
 <meta property="og:url" content="https://winterendin.github.io/Who-is-undercover/">
-<meta name="description" content="群聊开局，点开直接玩，不用注册登录。抽卡定身份、轮流发言、@提问、投票淘汰。">
+<meta name="description" content="群聊开局，点开直接玩，不用注册登录。抽卡定身份、轮流发言、@提问、投票淘汰，支持发语音和语音转文字。">
 
 <style>
   :root{
@@ -238,6 +238,47 @@
   }
   .net-box.progress{background:var(--card2);border-color:var(--gold)}
   .net-box .btn{margin-top:10px;min-height:48px;font-size:16px}
+  .voice-box{
+    background:var(--card2);border:1px dashed var(--gold);border-radius:14px;
+    padding:12px 14px;margin-top:10px;
+  }
+  .voice-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .voice-rec{
+    min-height:48px;padding:10px 18px;border-radius:999px;border:1px solid var(--accent);
+    background:var(--card);color:var(--accent-dark);font-size:16px;font-weight:800;
+    cursor:pointer;font-family:inherit;
+  }
+  .voice-rec .rec-dot{color:var(--danger)}
+  .voice-rec.recording{background:var(--danger);border-color:var(--danger);color:#fff}
+  .voice-rec.recording .rec-dot{color:#fff;animation:rec-pulse 1s infinite}
+  .voice-rec:disabled{opacity:.45}
+  @keyframes rec-pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  @media (prefers-reduced-motion:reduce){.voice-rec.recording .rec-dot{animation:none}}
+  .voice-status{font-size:14px;color:var(--muted);line-height:1.5;flex:1;min-width:140px}
+  .voice-note{margin:8px 0 0;font-size:13px;color:var(--muted);line-height:1.65}
+  .voice-bar{
+    display:flex;align-items:center;gap:10px;width:100%;min-height:48px;
+    border:1px solid var(--line);border-radius:999px;background:var(--chip);
+    color:var(--ink);font-family:inherit;font-size:15px;font-weight:700;
+    padding:8px 16px;margin-top:8px;cursor:pointer;text-align:left;
+  }
+  .voice-bar .play-icon{
+    width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--accent-ink);
+    display:flex;align-items:center;justify-content:center;font-size:13px;flex:none;
+  }
+  .voice-bar .bars{display:flex;align-items:center;gap:3px;flex:1}
+  .voice-bar .bars i{display:block;width:3px;border-radius:2px;background:var(--accent)}
+  .voice-bar .vdur{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+  .voice-bar.pending{border-style:dashed;background:var(--card2);cursor:default;font-weight:400}
+  .voice-bar.pending .voice-pending-text{flex:1;color:var(--muted);font-size:14px}
+  .speech-list{margin-top:16px}
+  .speech-title{font-size:15px;font-weight:800;margin-bottom:2px}
+  .speech-item{
+    background:var(--card2);border:1px solid var(--line);border-radius:12px;
+    padding:10px 14px;margin-top:8px;font-size:15px;line-height:1.65;
+  }
+  .speech-item small{color:var(--muted)}
+  .speech-item .stext{margin-top:2px;word-break:break-word}
 </style>
 </head>
 <body>
@@ -257,7 +298,7 @@
   <header class="hero">
     <p class="kicker">♠ 群聊派对游戏 ♠</p>
     <h1>谁是卧底</h1>
-    <p class="sub">不用小程序、不用登录、不用授权。把游戏文件发到群聊，房主建房报房间号，朋友打开文件输号入座，抽词、发言、@提问、投票抓卧底，直接开玩。</p>
+    <p class="sub">不用小程序、不用注册登录。房主建房报房间号，朋友输号入座，抽词后轮流发言——可以打字、发语音条（录音时需允许麦克风），录音还能转成文字，@提问、投票抓卧底，直接开玩。</p>
     <div class="flow" aria-hidden="true">
       <span>1 房主建房</span><span>2 输号入座</span><span>3 抽卡看词</span><span>4 轮流发言</span><span>5 @提问投票</span>
     </div>
@@ -376,15 +417,16 @@
         <li>在微信群聊点「＋」→「文件」，把这个文件发到群里。</li>
         <li>朋友下载文件后，<b>不要在微信预览里直接玩</b>（预览里按钮点不动）：点右上角「…」，选「在浏览器打开」，没有这一项就选「用其他应用打开」→ 手机自带浏览器。用浏览器打开后，页面顶部的红色提示会自动消失。</li>
         <li>房主打开文件建房，把 6 位房间号发到群里；朋友打开文件选「输房间号加入」，填昵称入座。</li>
-        <li>全程不用注册、不用登录、不用授权，也没有横幅。联机需要能正常上网；连不上时切到「房主主持」模式私发词卡照样能玩。</li>
+        <li>全程不用注册、不用登录，也没有横幅。联机需要能正常上网；连不上时切到「房主主持」模式私发词卡照样能玩。</li>
+        <li>发言、提问、回答可以打字，也可以发语音：点「录语音」时浏览器会请求麦克风权限，允许后就能录，支持的浏览器还会自动把语音转成文字。微信内置浏览器可能不支持转文字，录不了时打字发送一样玩。</li>
       </ol>
     </details>
     <details>
       <summary>玩法说明</summary>
       <ol>
         <li><b>抽卡：</b>每局一对相近的词，平民一个、卧底一个。每人只看到自己的词，不知道自己是哪一方。</li>
-        <li><b>发言：</b>按随机顺序轮流发言，每人用一句话描述自己的词，不能直接说出词本身，也不能说谐音。</li>
-        <li><b>@提问：</b>一轮发言后，每人可以 @ 一名玩家问一个问题，被问的人必须回答。每人限问一次。</li>
+        <li><b>发言：</b>按随机顺序轮流发言，每人用一句话描述自己的词，不能直接说出词本身，也不能说谐音。可以打字，也可以点「录语音」发语音条；浏览器支持时录音会自动转成文字，可修改后再发送。</li>
+        <li><b>@提问：</b>一轮发言后，每人可以 @ 一名玩家问一个问题，被问的人必须回答。提问和回答同样可以打字或发语音。每人限问一次。</li>
         <li><b>投票：</b>保密投票（不能投自己），票数最高的人淘汰并公布身份；平票的人再发言一轮，重新投票。</li>
         <li><b>胜负：</b>卧底全部被淘汰，平民胜；卧底人数达到或超过平民，卧底胜。没分出胜负就进入下一轮。</li>
       </ol>
@@ -791,6 +833,645 @@ function pickPairFor(cat, customA, customB){
   return list[Math.floor(Math.random() * list.length)];
 }
 
+/* ============================================================
+   语音发言 / 语音转文字
+   - 录音：MediaRecorder 低码率录制，最长 60 秒，生成语音条
+   - 转文字：Web Speech API（zh-CN）录音时同步转写，填入输入框可修改
+   - 同步：语音数据 base64 分片经现有 MQTT 通道的 voice 主题广播，
+     接收端拼装后点按播放；没收全可请求房主/发送者重传
+   - 兜底：不支持录音/转文字（微信内置浏览器、苹果常见）时明确提示，
+     文字输入始终保留
+   ============================================================ */
+var VOICE_CHUNK = 12000; /* 每片 base64 字符数，远低于公共 broker 单条上限 */
+var VOICE_MAX_SEC = 60;
+var VOICE_MAX_BYTES = 1100000;
+var voiceStore = {}; /* vid -> {parts,total,received,b64,mime,dur,complete,url,fromId,reqAttempt,lastResend} */
+var voiceCheckTimers = {};
+var playingVid = null;
+var voiceAudio = null;
+var VoiceUI = {
+  ctx: null, state: "idle", /* idle|starting|recording|processing|ready|sending */
+  recorder: null, stream: null, chunks: [], startedAt: 0, dur: 0,
+  vid: null, mime: "", timerId: null, discardOnStop: false,
+  sr: null, srActive: false, srBase: "", srFinal: "", srError: "", srRestarts: 0,
+  draft: {} /* ctx -> 输入框草稿，状态刷新重渲染时不丢失 */
+};
+function srCtor(){ return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+function canRecord(){
+  return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+}
+function validVid(v){ return typeof v === "string" && /^[A-Za-z0-9-]{6,48}$/.test(v); }
+function fmtDur(s){
+  s = Math.max(1, Math.round(s || 1));
+  return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+}
+function voiceInputId(ctx){
+  if (ctx === "speak") return "on-speak-text";
+  if (ctx === "ask") return "on-ask-text";
+  if (ctx === "off-speak") return "off-speak-text";
+  if (ctx === "off-ask") return "question";
+  if (ctx && ctx.indexOf("ans-") === 0) return ctx;
+  return null;
+}
+function rerenderCurrent(){
+  if (O) renderOnline();
+  else if (S) render();
+}
+function voiceSupportNote(){
+  var rec = canRecord(), sr = !!srCtor();
+  if (!window.isSecureContext){
+    return "当前页面不是安全连接（https），浏览器可能不允许录音。可以先打字发送，或用 https 链接在手机浏览器打开再录语音。";
+  }
+  if (rec && sr) return "点「录语音」开始说话，录音会同步转成文字填到上面的输入框，可修改后再发送；语音条和文字会一起发给大家。最长 60 秒。";
+  if (rec && !sr) return "可以录语音条发送。当前浏览器不支持语音转文字（苹果和微信内置浏览器常见），可以手动在上面补一句文字，方便不方便听语音的人。最长 60 秒。";
+  if (!rec && sr) return "当前浏览器不能录语音条，但可以语音转文字：点「录语音」说话，文字会填到上面的输入框，修改后发送。";
+  return "当前浏览器不支持录音和语音转文字（微信内置浏览器常见），请打字发送；想发语音可换手机自带浏览器打开本页再试。";
+}
+function voiceElapsed(){
+  return Math.max(0, Math.floor((Date.now() - VoiceUI.startedAt) / 1000));
+}
+function voiceComposerHtml(ctx){
+  var active = VoiceUI.ctx === ctx;
+  var st = active ? VoiceUI.state : "idle";
+  var html = '<div class="voice-box" id="voice-box-' + ctx + '" data-voice-ctx="' + ctx + '">';
+  if (st === "ready" && VoiceUI.vid){
+    html += voiceBarHtml(VoiceUI.vid, VoiceUI.dur) +
+      '<div class="voice-row" style="margin-top:8px">' +
+      '<span class="voice-status">语音已录好，点上面的语音条可试听。发送时会和文字一起发给大家。</span>' +
+      '<button type="button" class="mini" data-voice-del="' + ctx + '">删除语音</button></div>';
+  } else if (st === "sending"){
+    html += '<div class="voice-row"><button type="button" class="voice-rec" disabled>语音发送中…</button>' +
+      '<span class="voice-status" id="voice-status-' + ctx + '">正在发送语音，请稍等，不要离开房间</span></div>';
+  } else if (st === "recording" || st === "starting" || st === "processing"){
+    html += '<div class="voice-row">' +
+      '<button type="button" class="voice-rec recording" data-voice-rec="' + ctx + '">' +
+      '<span class="rec-dot">●</span> ' +
+      (st === "processing" ? "正在处理录音…" : "停止录音 " + fmtDur(voiceElapsed())) + "</button>" +
+      '<span class="voice-status" id="voice-status-' + ctx + '">' +
+      (VoiceUI.srError ? esc(VoiceUI.srError) :
+        (srCtor() ? "正在录音并转文字，说完点停止（最长 60 秒）" : "正在录音，说完点停止（最长 60 秒）")) +
+      "</span></div>";
+  } else {
+    html += '<div class="voice-row">' +
+      '<button type="button" class="voice-rec" data-voice-rec="' + ctx + '">' +
+      '<span class="rec-dot">●</span> 录语音' + (srCtor() ? "（可转文字）" : "") + "</button>" +
+      '<span class="voice-status" id="voice-status-' + ctx + '"></span></div>';
+  }
+  html += '<p class="voice-note">' + esc(voiceSupportNote()) + "</p></div>";
+  return html;
+}
+function voiceBarHtml(vid, dur){
+  if (!validVid(vid)) return "";
+  var entry = voiceStore[vid];
+  var d = dur || (entry && entry.dur) || 0;
+  if (entry && entry.complete){
+    var bars = "";
+    var heights = [8, 14, 20, 12, 17, 9, 15, 21, 11, 16, 8, 13];
+    for (var i = 0; i < heights.length; i++){
+      bars += '<i style="height:' + heights[i] + 'px"></i>';
+    }
+    return '<button type="button" class="voice-bar" data-play="' + esc(vid) +
+      '" aria-label="播放语音，时长 ' + fmtDur(d) + '">' +
+      '<span class="play-icon">' + (playingVid === vid ? "❚❚" : "▶") + "</span>" +
+      '<span class="bars" aria-hidden="true">' + bars + "</span>" +
+      '<span class="vdur">' + fmtDur(d) + "</span></button>";
+  }
+  scheduleVoiceCheck(vid);
+  var got = entry ? entry.received : 0;
+  var total = entry && entry.total ? entry.total : 0;
+  return '<div class="voice-bar pending" data-voice-pending="' + esc(vid) + '">' +
+    '<span class="voice-pending-text">语音接收中…' +
+    (total ? "（" + got + " / " + total + "）" : "") + "</span>" +
+    (O ? '<button type="button" class="mini" data-voice-req="' + esc(vid) + '">重新接收</button>' : "") +
+    "</div>";
+}
+function speechesHtml(list, title){
+  if (!list || !list.length) return "";
+  var html = '<div class="speech-list"><div class="speech-title">' +
+    esc(title || "发言记录") + "</div>";
+  list.forEach(function(sp){
+    html += '<div class="speech-item"><b>' + esc(sp.from) + "</b>" +
+      (sp.round ? " <small>第 " + sp.round + " 轮" + (sp.runoff ? " · 平票加赛" : "") + "</small>" : "") +
+      (sp.text ? '<div class="stext">' + esc(sp.text) + "</div>" : "") +
+      (sp.vid ? voiceBarHtml(sp.vid, sp.dur) : "") + "</div>";
+  });
+  return html + "</div>";
+}
+function bindVoiceUI(ph){
+  ph.querySelectorAll("[data-voice-rec]").forEach(function(b){
+    b.onclick = function(){ toggleVoiceRecording(b.getAttribute("data-voice-rec")); };
+  });
+  ph.querySelectorAll("[data-voice-del]").forEach(function(b){
+    b.onclick = function(){ deleteReadyVoice(); };
+  });
+  ph.querySelectorAll("[data-play]").forEach(function(b){
+    b.onclick = function(){ toggleVoicePlay(b.getAttribute("data-play")); };
+  });
+  ph.querySelectorAll("[data-voice-req]").forEach(function(b){
+    b.onclick = function(){ requestVoice(b.getAttribute("data-voice-req"), true); };
+  });
+  ph.querySelectorAll("[data-voice-draft]").forEach(function(el){
+    el.oninput = function(){ VoiceUI.draft[el.getAttribute("data-voice-draft")] = el.value; };
+  });
+}
+/* 阶段变化后录音框消失：取消未发送的录音，避免悬空占用麦克风 */
+function voiceOrphanCheck(ph){
+  if (!VoiceUI.ctx || VoiceUI.state === "idle" || VoiceUI.state === "sending") return;
+  if (ph.querySelector("#voice-box-" + VoiceUI.ctx)) return;
+  if (VoiceUI.state === "recording" || VoiceUI.state === "starting"){
+    VoiceUI.discardOnStop = true;
+    stopVoiceRecording();
+    toast("阶段已变化，刚才的录音已取消");
+  } else if (VoiceUI.state === "ready"){
+    deleteReadyVoice(true);
+    toast("阶段已变化，未发送的语音已取消");
+  }
+}
+function setVoiceStatus(ctx, msg){
+  var el = $("voice-status-" + ctx);
+  if (el) el.textContent = msg;
+}
+function resetVoiceUI(clearDraftCtx){
+  if (VoiceUI.timerId){ clearInterval(VoiceUI.timerId); VoiceUI.timerId = null; }
+  stopSpeechRecognition();
+  if (VoiceUI.stream){
+    VoiceUI.stream.getTracks().forEach(function(t){ t.stop(); });
+    VoiceUI.stream = null;
+  }
+  VoiceUI.ctx = null;
+  VoiceUI.state = "idle";
+  VoiceUI.recorder = null;
+  VoiceUI.chunks = [];
+  VoiceUI.vid = null;
+  VoiceUI.dur = 0;
+  VoiceUI.srError = "";
+  VoiceUI.discardOnStop = false;
+  if (clearDraftCtx) delete VoiceUI.draft[clearDraftCtx];
+}
+function deleteReadyVoice(silent){
+  if (VoiceUI.vid && voiceStore[VoiceUI.vid]){
+    var entry = voiceStore[VoiceUI.vid];
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    delete voiceStore[VoiceUI.vid];
+  }
+  var ctx = VoiceUI.ctx;
+  resetVoiceUI(null);
+  if (!silent){
+    toast("语音已删除，可重新录或直接打字发送");
+    rerenderCurrent();
+  }
+  return ctx;
+}
+function toggleVoiceRecording(ctx){
+  if (VoiceUI.state === "recording" || VoiceUI.state === "starting"){
+    if (VoiceUI.ctx === ctx) stopVoiceRecording();
+    else toast("先结束当前录音");
+    return;
+  }
+  if (VoiceUI.state === "sending"){ toast("语音发送中，请稍等"); return; }
+  if (VoiceUI.state === "processing"){ toast("正在处理录音，请稍等"); return; }
+  if (VoiceUI.state === "ready"){
+    if (VoiceUI.ctx === ctx) return;
+    deleteReadyVoice(true);
+    toast("已取消上一条未发送的语音");
+  }
+  if (!canRecord() && !srCtor()){
+    toast("当前浏览器不支持录音，请打字发送，或换手机浏览器打开");
+    setVoiceStatus(ctx, "不支持录音和转文字，请打字发送");
+    return;
+  }
+  VoiceUI.ctx = ctx;
+  VoiceUI.state = "starting";
+  VoiceUI.srError = "";
+  VoiceUI.discardOnStop = false;
+  rerenderCurrent();
+  if (!canRecord()){
+    /* 只能转文字 */
+    beginVoiceCapture(ctx, null);
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true }
+  }).then(function(stream){
+    if (VoiceUI.ctx !== ctx || VoiceUI.state !== "starting"){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      return;
+    }
+    beginVoiceCapture(ctx, stream);
+  }).catch(function(err){
+    var denied = err && (err.name === "NotAllowedError" || err.name === "SecurityError");
+    resetVoiceUI(null);
+    rerenderCurrent();
+    toast(denied
+      ? "麦克风权限被拒绝：请在浏览器地址栏/设置里允许麦克风，或打字发送"
+      : "打不开麦克风（可能被其他应用占用），请重试或打字发送");
+    setVoiceStatus(ctx, denied ? "麦克风权限被拒绝，允许后重试，或打字发送" : "麦克风打不开，请重试或打字发送");
+  });
+}
+function pickRecorderMime(){
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return "";
+  /* 优先 mp4/aac：苹果和安卓都能播；webm/opus 在苹果上播不了，只作兜底 */
+  var candidates = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm",
+                    "audio/ogg;codecs=opus", "audio/aac"];
+  for (var i = 0; i < candidates.length; i++){
+    try { if (MediaRecorder.isTypeSupported(candidates[i])) return candidates[i]; }
+    catch(e){}
+  }
+  return "";
+}
+function beginVoiceCapture(ctx, stream){
+  VoiceUI.stream = stream;
+  VoiceUI.chunks = [];
+  VoiceUI.startedAt = Date.now();
+  VoiceUI.state = "recording";
+  if (stream){
+    var mime = pickRecorderMime();
+    var recorder = null;
+    try {
+      recorder = new MediaRecorder(stream,
+        mime ? { mimeType: mime, audioBitsPerSecond: 16000 }
+             : { audioBitsPerSecond: 16000 });
+    } catch(e){
+      try { recorder = new MediaRecorder(stream); } catch(e2){ recorder = null; }
+    }
+    if (!recorder){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      VoiceUI.stream = null;
+      if (!srCtor()){
+        resetVoiceUI(null);
+        rerenderCurrent();
+        toast("当前浏览器录不了音，请打字发送");
+        return;
+      }
+      /* 退回只转文字 */
+    } else {
+      VoiceUI.recorder = recorder;
+      VoiceUI.mime = recorder.mimeType || mime || "audio/webm";
+      recorder.ondataavailable = function(ev){
+        if (ev.data && ev.data.size) VoiceUI.chunks.push(ev.data);
+      };
+      recorder.onstop = function(){ finishVoiceRecording(ctx); };
+      try { recorder.start(1000); } catch(e){}
+    }
+  }
+  startSpeechRecognition(ctx);
+  if (VoiceUI.timerId) clearInterval(VoiceUI.timerId);
+  VoiceUI.timerId = setInterval(function(){
+    var sec = voiceElapsed();
+    var box = $("voice-box-" + ctx);
+    if (box){
+      var btn = box.querySelector("[data-voice-rec]");
+      if (btn) btn.innerHTML = '<span class="rec-dot">●</span> 停止录音 ' + fmtDur(sec);
+    }
+    if (sec >= VOICE_MAX_SEC){
+      toast("已录满 60 秒，自动停止");
+      stopVoiceRecording();
+    }
+  }, 250);
+  rerenderCurrent();
+}
+function stopVoiceRecording(){
+  if (VoiceUI.timerId){ clearInterval(VoiceUI.timerId); VoiceUI.timerId = null; }
+  stopSpeechRecognition();
+  var recorder = VoiceUI.recorder;
+  if (recorder && recorder.state !== "inactive"){
+    VoiceUI.state = "processing";
+    try { recorder.stop(); } catch(e){ finishVoiceRecording(VoiceUI.ctx); }
+    rerenderCurrent();
+  } else {
+    /* 只转文字模式 */
+    var hadText = VoiceUI.ctx && (VoiceUI.draft[VoiceUI.ctx] || "").trim();
+    var discard = VoiceUI.discardOnStop;
+    resetVoiceUI(null);
+    if (!discard){
+      toast(hadText ? "已转成文字，可修改后发送" : "没识别到文字，可重试或打字发送");
+      rerenderCurrent();
+    }
+  }
+}
+function finishVoiceRecording(ctx){
+  var dur = Math.max(1, Math.round((Date.now() - VoiceUI.startedAt) / 1000));
+  var discard = VoiceUI.discardOnStop;
+  if (VoiceUI.stream){
+    VoiceUI.stream.getTracks().forEach(function(t){ t.stop(); });
+    VoiceUI.stream = null;
+  }
+  var blob = VoiceUI.chunks.length
+    ? new Blob(VoiceUI.chunks, { type: VoiceUI.mime || "audio/webm" }) : null;
+  VoiceUI.recorder = null;
+  VoiceUI.chunks = [];
+  if (discard || VoiceUI.ctx !== ctx){
+    resetVoiceUI(null);
+    return;
+  }
+  if (!blob || blob.size < 800){
+    resetVoiceUI(null);
+    rerenderCurrent();
+    toast("没录到声音，请靠近麦克风重试，或打字发送");
+    return;
+  }
+  if (blob.size > VOICE_MAX_BYTES){
+    resetVoiceUI(null);
+    rerenderCurrent();
+    toast("这条语音文件太大了发不出去，请录短一点，或只发转好的文字");
+    return;
+  }
+  VoiceUI.state = "processing";
+  var reader = new FileReader();
+  reader.onload = function(){
+    if (VoiceUI.ctx !== ctx) return;
+    var dataUrl = String(reader.result || "");
+    var b64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+    if (!b64){
+      resetVoiceUI(null);
+      rerenderCurrent();
+      toast("录音处理失败，请重试或打字发送");
+      return;
+    }
+    var vid = randId() + "-" + Date.now().toString(36);
+    var total = Math.ceil(b64.length / VOICE_CHUNK);
+    voiceStore[vid] = {
+      parts: null, total: total, received: total, b64: b64,
+      mime: blob.type || VoiceUI.mime || "audio/webm", dur: dur,
+      complete: true, url: URL.createObjectURL(blob),
+      fromId: O ? O.myId : "local", reqAttempt: 0, lastResend: 0
+    };
+    VoiceUI.vid = vid;
+    VoiceUI.dur = dur;
+    VoiceUI.state = "ready";
+    rerenderCurrent();
+    toast(srCtor() && !VoiceUI.srError
+      ? "录好了，文字已转好，可修改后发送"
+      : "语音录好了，可试听，确认后发送");
+  };
+  reader.onerror = function(){
+    resetVoiceUI(null);
+    rerenderCurrent();
+    toast("录音处理失败，请重试或打字发送");
+  };
+  reader.readAsDataURL(blob);
+}
+/* ---------- 语音转文字 ---------- */
+function startSpeechRecognition(ctx){
+  var Ctor = srCtor();
+  if (!Ctor) return;
+  var rec;
+  try { rec = new Ctor(); } catch(e){ return; }
+  VoiceUI.sr = rec;
+  VoiceUI.srActive = true;
+  VoiceUI.srRestarts = 0;
+  VoiceUI.srBase = (VoiceUI.draft[ctx] || "").trim();
+  VoiceUI.srFinal = "";
+  rec.lang = "zh-CN";
+  rec.interimResults = true;
+  rec.continuous = true;
+  try { rec.maxAlternatives = 1; } catch(e){}
+  rec.onresult = function(ev){
+    var interim = "";
+    for (var i = ev.resultIndex; i < ev.results.length; i++){
+      var r = ev.results[i];
+      if (r.isFinal) VoiceUI.srFinal += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    var text = (VoiceUI.srBase ? VoiceUI.srBase : "") +
+      VoiceUI.srFinal + interim;
+    VoiceUI.draft[ctx] = text;
+    var inputId = voiceInputId(ctx);
+    var input = inputId ? $(inputId) : null;
+    if (input) input.value = text;
+  };
+  rec.onerror = function(ev){
+    var err = ev && ev.error;
+    if (err === "not-allowed" || err === "service-not-allowed"){
+      VoiceUI.srActive = false;
+      VoiceUI.srError = "转文字不可用（麦克风权限或语音服务受限），语音仍可发送，也可手动打字";
+      setVoiceStatus(ctx, VoiceUI.srError);
+    } else if (err === "network"){
+      VoiceUI.srActive = false;
+      VoiceUI.srError = "转文字服务连不上，语音仍可发送，也可手动打字";
+      setVoiceStatus(ctx, VoiceUI.srError);
+    }
+    /* no-speech / aborted 等忽略，靠 onend 重启继续听 */
+  };
+  rec.onend = function(){
+    if (VoiceUI.srActive && VoiceUI.state === "recording" && VoiceUI.ctx === ctx &&
+        VoiceUI.srRestarts < 30){
+      VoiceUI.srRestarts++;
+      setTimeout(function(){
+        if (VoiceUI.srActive && VoiceUI.state === "recording" && VoiceUI.ctx === ctx){
+          try { rec.start(); } catch(e){}
+        }
+      }, 300);
+    }
+  };
+  try { rec.start(); } catch(e){
+    VoiceUI.srActive = false;
+    VoiceUI.srError = "转文字启动失败，语音仍可发送，也可手动打字";
+  }
+}
+function stopSpeechRecognition(){
+  VoiceUI.srActive = false;
+  if (VoiceUI.sr){
+    try { VoiceUI.sr.stop(); } catch(e){}
+    VoiceUI.sr = null;
+  }
+}
+/* ---------- 发送：分片广播后回调 done(vid,dur)；失败不回调，保留语音可重试 ---------- */
+function publishVoiceChunks(vid, onProgress, onDone, onFail){
+  var entry = voiceStore[vid];
+  if (!entry || !entry.complete || !O){ onFail(); return; }
+  var b64 = entry.b64;
+  var total = Math.ceil(b64.length / VOICE_CHUNK);
+  var seq = 0;
+  function next(){
+    if (seq >= total){ onDone(); return; }
+    if (!O || !O.connected || !O.mqtt || !O.mqtt.ws || O.mqtt.ws.readyState !== 1){
+      onFail();
+      return;
+    }
+    O.mqtt.publish(topicBase(O.room) + "voice", JSON.stringify({
+      t: "vc", vid: vid, seq: seq, total: total,
+      mime: entry.mime, dur: entry.dur,
+      from: O.myId, name: O.myName,
+      data: b64.slice(seq * VOICE_CHUNK, (seq + 1) * VOICE_CHUNK)
+    }));
+    seq++;
+    if (onProgress) onProgress(seq, total);
+    setTimeout(next, 45);
+  }
+  next();
+}
+function sendVoiceComposer(ctx, done){
+  if (VoiceUI.state === "recording" || VoiceUI.state === "starting" ||
+      VoiceUI.state === "processing"){
+    toast("先点「停止录音」，确认后再发送");
+    return;
+  }
+  if (VoiceUI.state === "sending"){ toast("语音发送中，请稍等"); return; }
+  if (!(VoiceUI.state === "ready" && VoiceUI.ctx === ctx && VoiceUI.vid)){
+    delete VoiceUI.draft[ctx];
+    done(null, 0);
+    return;
+  }
+  var vid = VoiceUI.vid, dur = VoiceUI.dur;
+  if (!O){
+    /* 房主主持模式：语音只在本机播放 */
+    resetVoiceUI(ctx);
+    done(vid, dur);
+    return;
+  }
+  if (!O.connected){
+    toast("联机已断开，语音还没发出去。等重连后再点发送，语音不会丢");
+    return;
+  }
+  VoiceUI.state = "sending";
+  rerenderCurrent();
+  publishVoiceChunks(vid, function(sent, total){
+    setVoiceStatus(ctx, "正在发送语音（" + sent + " / " + total + "），请稍等");
+  }, function(){
+    resetVoiceUI(ctx);
+    done(vid, dur);
+  }, function(){
+    if (VoiceUI.ctx === ctx && VoiceUI.state === "sending") VoiceUI.state = "ready";
+    rerenderCurrent();
+    toast("语音发送中断（网络断开），还没发出去。重连后点发送重试，或删除语音只发文字");
+  });
+}
+function hasReadyVoice(ctx){
+  return VoiceUI.state === "ready" && VoiceUI.ctx === ctx && !!VoiceUI.vid;
+}
+/* ---------- 接收拼装 / 重传 ---------- */
+function ensureVoiceEntry(vid){
+  if (!voiceStore[vid]){
+    voiceStore[vid] = {
+      parts: [], total: 0, received: 0, b64: "", mime: "", dur: 0,
+      complete: false, url: null, fromId: "", reqAttempt: 0, lastResend: 0
+    };
+  }
+  return voiceStore[vid];
+}
+function handleVoiceMessage(payload){
+  var msg;
+  try { msg = JSON.parse(payload); } catch(e){ return; }
+  if (!msg || !validVid(msg.vid)) return;
+  if (msg.t === "vreq"){
+    var held = voiceStore[msg.vid];
+    if (!held || !held.complete || !O) return;
+    var isHost = O.role === "host";
+    var isSender = held.fromId === O.myId;
+    /* 第一次重传由房主负责（房主存有全部语音）；还不行再由发送者补发 */
+    if (!isHost && !(isSender && (msg.attempt || 1) >= 2)) return;
+    if (Date.now() - (held.lastResend || 0) < 4000) return;
+    held.lastResend = Date.now();
+    publishVoiceChunks(msg.vid, null, function(){}, function(){});
+    return;
+  }
+  if (msg.t !== "vc") return;
+  var total = msg.total, seq = msg.seq;
+  if (!(total >= 1 && total <= 200) || !(seq >= 0 && seq < total)) return;
+  if (typeof msg.data !== "string" || msg.data.length > VOICE_CHUNK + 100) return;
+  var entry = ensureVoiceEntry(msg.vid);
+  if (entry.complete) return;
+  if (entry.total && entry.total !== total) return;
+  entry.total = total;
+  if (msg.mime) entry.mime = String(msg.mime).slice(0, 60);
+  if (msg.dur) entry.dur = Math.min(VOICE_MAX_SEC, Math.max(1, +msg.dur || 1));
+  if (msg.from) entry.fromId = String(msg.from).slice(0, 40);
+  if (!entry.parts) entry.parts = [];
+  if (!entry.parts[seq]){
+    entry.parts[seq] = msg.data;
+    entry.received++;
+  }
+  if (entry.received >= total){
+    entry.b64 = entry.parts.join("");
+    entry.parts = null;
+    try {
+      var bytes = b64decode(entry.b64);
+      entry.url = URL.createObjectURL(
+        new Blob([bytes], { type: entry.mime || "audio/webm" }));
+      entry.complete = true;
+    } catch(e){
+      entry.received = 0;
+      entry.parts = [];
+      toast("有一条语音接收损坏，点语音条旁的「重新接收」再试");
+      return;
+    }
+    rerenderCurrent();
+  } else {
+    var pend = document.querySelectorAll('[data-voice-pending="' + msg.vid + '"]');
+    pend.forEach(function(el){
+      var t = el.querySelector(".voice-pending-text");
+      if (t) t.textContent = "语音接收中…（" + entry.received + " / " + total + "）";
+    });
+  }
+}
+function requestVoice(vid, manual){
+  if (!validVid(vid) || !O) return;
+  var entry = ensureVoiceEntry(vid);
+  if (entry.complete) return;
+  entry.reqAttempt = (entry.reqAttempt || 0) + 1;
+  O.mqtt.publish(topicBase(O.room) + "voice", JSON.stringify({
+    t: "vreq", vid: vid, attempt: entry.reqAttempt, from: O.myId
+  }));
+  if (manual) toast("已请求重新发送这条语音，请稍等");
+  scheduleVoiceCheck(vid, true);
+}
+function scheduleVoiceCheck(vid, force){
+  if (!O || voiceCheckTimers[vid]) return;
+  var entry = voiceStore[vid];
+  if (entry && entry.complete) return;
+  if (!force && entry && entry.reqAttempt >= 2) return;
+  voiceCheckTimers[vid] = setTimeout(function(){
+    delete voiceCheckTimers[vid];
+    var e2 = voiceStore[vid];
+    if (O && e2 && !e2.complete && e2.reqAttempt < 3) requestVoice(vid, false);
+  }, 7000);
+}
+/* ---------- 播放 ---------- */
+function updatePlayIcons(){
+  document.querySelectorAll("[data-play]").forEach(function(b){
+    var icon = b.querySelector(".play-icon");
+    if (icon) icon.textContent = playingVid === b.getAttribute("data-play") ? "❚❚" : "▶";
+  });
+}
+function stopVoicePlayback(){
+  if (voiceAudio){ try { voiceAudio.pause(); } catch(e){} }
+  playingVid = null;
+  updatePlayIcons();
+}
+function toggleVoicePlay(vid){
+  var entry = voiceStore[vid];
+  if (!entry || !entry.complete || !entry.url){
+    toast("这条语音还没接收完，请稍等或点重新接收");
+    return;
+  }
+  if (playingVid === vid && voiceAudio && !voiceAudio.paused){
+    voiceAudio.pause();
+    playingVid = null;
+    updatePlayIcons();
+    return;
+  }
+  if (!voiceAudio) voiceAudio = new Audio();
+  voiceAudio.onerror = function(){
+    playingVid = null;
+    updatePlayIcons();
+    toast("这条语音的格式你的手机播不了，请看语音旁边的文字");
+  };
+  voiceAudio.onended = function(){
+    playingVid = null;
+    updatePlayIcons();
+  };
+  voiceAudio.src = entry.url;
+  playingVid = vid;
+  updatePlayIcons();
+  var p = voiceAudio.play();
+  if (p && p.catch) p.catch(function(){
+    playingVid = null;
+    updatePlayIcons();
+    toast("语音播放失败，请再点一次，或看旁边的文字");
+  });
+}
+
 /* ---------- 首页模式切换 ---------- */
 $("tab-online").onclick = function(){
   $("tab-online").classList.add("on"); $("tab-offline").classList.remove("on");
@@ -897,7 +1578,8 @@ function startGame(names, spyCount, pair){
     round: 1, phase: "deal",
     order: shuffle(names.map(function(_, i){ return i; })),
     speakPos: 0, runoff: false,
-    asked: {}, qa: [], votes: {}, tie: null, lastOut: null, winner: null
+    asked: {}, qa: [], votes: {}, tie: null, lastOut: null, winner: null,
+    speeches: []
   };
   $("screen-home").hidden = true;
   $("screen-game").hidden = false;
@@ -927,12 +1609,25 @@ function render(){
     return '<span class="' + cls + '">' + esc(p.name) + ' <small>' + sub + "</small></span>";
   }).join("");
   var ph = $("phase");
+  /* 保留正在选的提问对象等输入，避免录音等状态刷新时被冲掉 */
+  var savedSel = {};
+  ph.querySelectorAll("select").forEach(function(el){
+    if (el.id) savedSel[el.id] = el.value;
+  });
   if (S.phase === "deal") renderDeal(ph);
   else if (S.phase === "speak") renderSpeak(ph);
   else if (S.phase === "ask") renderAsk(ph);
   else if (S.phase === "vote") renderVote(ph);
   else if (S.phase === "result") renderResult(ph);
   else if (S.phase === "end") renderEnd(ph);
+  bindVoiceUI(ph);
+  voiceOrphanCheck(ph);
+  Object.keys(savedSel).forEach(function(id){
+    var el = $(id);
+    if (el) el.value = savedSel[id];
+  });
+  var askerEl = $("asker");
+  if (askerEl && askerEl.onchange) askerEl.onchange();
 }
 
 function renderDeal(ph){
@@ -985,14 +1680,21 @@ function renderSpeak(ph){
   var cur = S.order[S.speakPos];
   var total = S.order.length;
   var html = '<div class="now-speaker">请 ' + esc(S.players[cur].name) + " 发言" +
-    "<small>第 " + (S.speakPos + 1) + " / " + total + " 位 · 用一句话描述你的词，不能说出词本身和谐音</small></div>" +
+    "<small>第 " + (S.speakPos + 1) + " / " + total + " 位 · 用一句话描述你的词，不能说出词本身和谐音。房主可把发言打字或录语音记在这里（语音只在本机播放），转好的文字能复制到群公告</small></div>" +
     '<div class="timer" id="timer-num">1:00</div>' +
     '<div class="btn-row">' +
     '<button type="button" class="btn ghost" id="timer-btn">开始计时</button>' +
     '<button type="button" class="btn ghost" id="timer-reset">重置 60 秒</button></div>' +
-    '<button type="button" class="btn" id="speak-next">' +
-    (S.speakPos + 1 < total ? "说完了，下一位" : (S.runoff ? "说完了，重新投票" : "发言结束，进入 @提问")) +
-    "</button>";
+    '<div class="field"><label for="off-speak-text">' + esc(S.players[cur].name) + ' 的发言</label>' +
+    '<input type="text" id="off-speak-text" data-voice-draft="off-speak" value="' +
+    esc(VoiceUI.draft["off-speak"] || "") +
+    '" placeholder="打字，或点下方录语音转文字" maxlength="120" /></div>' +
+    voiceComposerHtml("off-speak") +
+    '<button type="button" class="btn" id="speak-send">记录发言，下一位</button>' +
+    '<button type="button" class="btn ghost" id="speak-next">' +
+    (S.speakPos + 1 < total ? "不记录，直接下一位" : (S.runoff ? "不记录，说完了重新投票" : "不记录，发言结束进入 @提问")) +
+    "</button>" +
+    speechesHtml(S.speeches.filter(function(sp){ return sp.round === S.round; }));
   ph.innerHTML = html;
   timer.left = 60; timer.running = false;
   $("timer-btn").onclick = function(){
@@ -1011,10 +1713,32 @@ function renderSpeak(ph){
     stopTimer(); timer.left = 60; updateTimer();
     $("timer-btn").textContent = "开始计时";
   };
-  $("speak-next").onclick = function(){
+  function advanceOfflineSpeak(){
     if (S.speakPos + 1 < total){ S.speakPos++; render(); }
     else if (S.runoff){ S.runoff = false; S.phase = "vote"; S.votes = {}; S.tie = null; render(); }
     else { S.phase = "ask"; render(); }
+  }
+  $("speak-next").onclick = function(){
+    if (VoiceUI.ctx === "off-speak" && VoiceUI.state !== "idle"){
+      toast("先停止录音或删除语音，再进入下一位");
+      return;
+    }
+    delete VoiceUI.draft["off-speak"];
+    advanceOfflineSpeak();
+  };
+  $("speak-send").onclick = function(){
+    var text = $("off-speak-text").value.trim().slice(0, 120);
+    if (!text && !hasReadyVoice("off-speak")){
+      toast("先打字或录语音记下发言；不记录就点下面的按钮");
+      return;
+    }
+    var speaker = S.players[cur].name;
+    var round = S.round, runoff = S.runoff;
+    sendVoiceComposer("off-speak", function(vid, dur){
+      S.speeches.push({ from: speaker, round: round, runoff: runoff,
+                        text: text, vid: vid, dur: dur });
+      advanceOfflineSpeak();
+    });
   };
 }
 function updateTimer(){
@@ -1038,15 +1762,20 @@ function renderAsk(ph){
       canAsk.map(function(i){ return '<option value="' + i + '">' + esc(S.players[i].name) + "</option>"; }).join("") +
       '</select></div><div class="field"><label>@ 提问谁</label><select id="target">' +
       alive.map(function(i){ return '<option value="' + i + '">' + esc(S.players[i].name) + "</option>"; }).join("") +
-      '</select></div><div class="field"><label>问题（可不填）</label>' +
-      '<input type="text" id="question" placeholder="如：这个东西能吃吗？" maxlength="60" /></div>' +
+      '</select></div><div class="field"><label>问题（打字或录语音）</label>' +
+      '<input type="text" id="question" data-voice-draft="off-ask" value="' +
+      esc(VoiceUI.draft["off-ask"] || "") +
+      '" placeholder="如：这个东西能吃吗？" maxlength="60" /></div>' +
+      voiceComposerHtml("off-ask") +
       '<button type="button" class="btn ghost" id="add-qa">记录这次提问</button>';
   } else {
     html += '<p class="hint">所有人都问过了。</p>';
   }
+  html += speechesHtml(S.speeches.filter(function(sp){ return sp.round === S.round; }));
   S.qa.forEach(function(q){
     html += '<div class="qa-item"><b>' + esc(S.players[q.from].name) + "</b> @ <b>" +
-      esc(S.players[q.to].name) + "</b>" + (q.text ? "：" + esc(q.text) : "") + "</div>";
+      esc(S.players[q.to].name) + "</b>" + (q.text ? "：" + esc(q.text) : "") +
+      (q.vid ? voiceBarHtml(q.vid, q.dur) : "") + "</div>";
   });
   html += '<button type="button" class="btn" id="to-vote">提问结束，开始投票</button>';
   ph.innerHTML = html;
@@ -1065,9 +1794,12 @@ function renderAsk(ph){
     syncTarget();
     $("add-qa").onclick = function(){
       var from = +asker.value, to = +target.value;
-      S.asked[from] = true;
-      S.qa.push({ from: from, to: to, text: $("question").value.trim() });
-      render();
+      var text = $("question").value.trim().slice(0, 60);
+      sendVoiceComposer("off-ask", function(vid, dur){
+        S.asked[from] = true;
+        S.qa.push({ from: from, to: to, text: text, vid: vid, dur: dur });
+        render();
+      });
     };
   }
   $("to-vote").onclick = function(){ S.phase = "vote"; S.votes = {}; S.tie = null; render(); };
@@ -1077,7 +1809,8 @@ function renderVote(ph){
   var alive = aliveIdx();
   var totalVotes = alive.reduce(function(s, i){ return s + (S.votes[i] || 0); }, 0);
   var html = '<p class="hint" style="margin-top:14px">大家在群里报出要投的人（不能投自己），房主在这里点 ＋ 计票。已计 <b>' +
-    totalVotes + " / " + alive.length + "</b> 票。</p>";
+    totalVotes + " / " + alive.length + "</b> 票。</p>" +
+    speechesHtml(S.speeches.filter(function(sp){ return sp.round === S.round; }));
   if (S.tie){
     html += '<div class="qa-item"><b>平票了：</b>' +
       S.tie.map(function(i){ return esc(S.players[i].name); }).join("、") +
@@ -1195,6 +1928,13 @@ function renderEnd(ph){
 
 function backToSetup(){
   stopTimer();
+  if (VoiceUI.state === "recording" || VoiceUI.state === "starting"){
+    VoiceUI.discardOnStop = true;
+    stopVoiceRecording();
+  } else if (VoiceUI.state === "ready"){
+    deleteReadyVoice(true);
+  }
+  stopVoicePlayback();
   S = null;
   $("screen-game").hidden = true;
   $("screen-home").hidden = false;
@@ -1212,12 +1952,16 @@ function noticeText(){
       orderText() + "\n轮到你时用一句话描述你的词，不能直接说出词本身。";
   }
   if (S.phase === "speak"){
+    var said = S.speeches.filter(function(sp){ return sp.round === S.round && sp.text; })
+      .map(function(sp){ return sp.from + "：" + sp.text; });
     return "🎤 第 " + S.round + " 轮发言顺序：\n" + orderText() +
+      (said.length ? "\n已发言：\n" + said.join("\n") : "") +
       "\n现在请 " + S.players[S.order[S.speakPos]].name + " 发言，用一句话描述你的词，不能说出词本身。";
   }
   if (S.phase === "ask"){
     var lines = S.qa.map(function(q){
-      return S.players[q.from].name + " @ " + S.players[q.to].name + (q.text ? "：" + q.text : "");
+      return S.players[q.from].name + " @ " + S.players[q.to].name +
+        (q.text ? "：" + q.text : (q.vid ? "：（语音提问）" : ""));
     });
     return "❓ @提问环节（每人限问一次，被问的必须回答）" +
       (lines.length ? "\n" + lines.join("\n") : "") + "\n问完就开始投票。";
@@ -1245,6 +1989,7 @@ $("copy-notice-btn").onclick = function(){
    - muse-wodi/v1/<房间号>/down        房主广播的公开状态（retained）
    - muse-wodi/v1/<房间号>/up          玩家操作发给房主
    - muse-wodi/v1/<房间号>/p/<玩家id>  私发给单个玩家的词卡/提示
+   - muse-wodi/v1/<房间号>/voice       语音条分片广播/重传请求（见语音模块）
    词卡和投票用 ECDH+AES-GCM 加密后传输，旁人订阅到也看不懂；
    浏览器不支持 WebCrypto 时退回明文私发。
    ============================================================ */
@@ -1429,11 +2174,14 @@ function tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt){
       } catch(e){}
     } else if (topic === base + "up" && O && O.role === "host"){
       handleUpMessage(payload);
+    } else if (topic === base + "voice" && O){
+      handleVoiceMessage(payload);
     }
   };
   return mqtt.connect().then(function(){
     mqtt.subscribe(base + "down");
     mqtt.subscribe(base + "up");
+    mqtt.subscribe(base + "voice");
     return new Promise(function(r){ setTimeout(r, 900); });
   }).then(function(){
     if (collision && attempt < 3){
@@ -1453,7 +2201,7 @@ function tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt){
           alive: true, spy: false, word: "", dealt: false, asked: false,
           voted: false, voteFor: -1, connected: true
         }],
-        order: [], speakPos: 0, runoff: false, qa: [],
+        order: [], speakPos: 0, runoff: false, qa: [], speeches: [],
         tie: null, tiePending: false, candidates: null,
         lastOut: -1, winner: null, deadline: 0
       }
@@ -1500,12 +2248,16 @@ $("join-room-btn").onclick = function(){
       if (!O) return;
       if (topic === base + "down") handleDownMessage(payload);
       else if (topic === base + "p/" + myId) handlePrivateMessage(payload);
+      else if (topic === base + "voice") handleVoiceMessage(payload);
     };
     mqtt.onStatus = function(ok){ if (O) { O.connected = ok; renderConnPill(); } };
-    mqtt.onReconnect = function(){ if (O && O.role === "player") sendJoin(); };
+    mqtt.onReconnect = function(){
+      if (O && O.role === "player"){ sendJoin(); requestMissingVoices(); }
+    };
     return mqtt.connect().then(function(){
       mqtt.subscribe(base + "down");
       mqtt.subscribe(base + "p/" + myId);
+      mqtt.subscribe(base + "voice");
       O.connected = true;
       showOnlineScreen();
       renderOnline();
@@ -1537,6 +2289,19 @@ function sendJoin(){
     t: "join", id: O.myId, name: O.myName, pub: O.keys ? O.keys.pub : null
   }));
 }
+function requestMissingVoices(){
+  if (!O || !O.view) return;
+  var vids = [];
+  (O.view.speeches || []).forEach(function(sp){ if (sp.vid) vids.push(sp.vid); });
+  (O.view.qa || []).forEach(function(q){
+    if (q.vid) vids.push(q.vid);
+    if (q.aVid) vids.push(q.aVid);
+  });
+  vids.forEach(function(vid){
+    var entry = voiceStore[vid];
+    if (!entry || !entry.complete) requestVoice(vid, false);
+  });
+}
 function joinedYet(){
   return !!(O && O.view && O.view.players &&
     O.view.players.some(function(p){ return p.name === O.myName; }));
@@ -1549,6 +2314,13 @@ function showOnlineScreen(){
   window.scrollTo(0, 0);
 }
 function leaveOnline(toastMsg){
+  if (VoiceUI.state === "recording" || VoiceUI.state === "starting"){
+    VoiceUI.discardOnStop = true;
+    stopVoiceRecording();
+  } else if (VoiceUI.state === "ready"){
+    deleteReadyVoice(true);
+  }
+  stopVoicePlayback();
   if (O && O.mqtt) O.mqtt.disconnect();
   O = null;
   $("screen-online").hidden = true;
@@ -1573,7 +2345,7 @@ $("on-leave-btn").onclick = function(){
 $("on-copy-btn").onclick = function(){
   if (!O) return;
   copyText("🕵️ 谁是卧底开局啦！\n房间号：" + O.room +
-    "\n打开我发你的「谁是卧底.html」文件，选「输房间号加入」，填昵称就能入座，不用注册登录。\n" +
+    "\n打开游戏链接或我发你的「谁是卧底.html」文件，选「输房间号加入」，填昵称就能入座，不用注册登录。发言可以打字，也可以发语音、语音转文字。\n" +
     "（微信里打不开文件时，点右上角「…」选「在浏览器打开」）",
     "邀请已复制，去群里粘贴");
 };
@@ -1653,7 +2425,13 @@ function publishState(){
     }),
     order: H.order.map(nameOf), speakPos: H.speakPos, runoff: H.runoff,
     qa: H.qa.map(function(q){
-      return { from: nameOf(q.from), to: nameOf(q.to), text: q.text, answer: q.answer };
+      return { from: nameOf(q.from), to: nameOf(q.to), text: q.text, answer: q.answer,
+               vid: q.vid || null, dur: q.dur || 0,
+               aVid: q.aVid || null, aDur: q.aDur || 0 };
+    }),
+    speeches: (H.speeches || []).map(function(sp){
+      return { from: nameOf(sp.from), round: sp.round, runoff: !!sp.runoff,
+               text: sp.text, vid: sp.vid || null, dur: sp.dur || 0 };
     }),
     tie: H.tie ? H.tie.map(nameOf) : null, tiePending: H.tiePending,
     candidates: H.candidates ? H.candidates.map(nameOf) : null,
@@ -1741,10 +2519,18 @@ function handleUpMessage(payload){
     applyDealt(idx);
   } else if (msg.t === "speakDone"){
     applySpeakDone(idx);
+  } else if (msg.t === "speak"){
+    applySpeak(idx, String(msg.text || "").slice(0, 120),
+               validVid(msg.vid) ? msg.vid : null,
+               Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
   } else if (msg.t === "ask"){
-    applyAsk(idx, msg.to, String(msg.text || "").slice(0, 60));
+    applyAsk(idx, msg.to, String(msg.text || "").slice(0, 60),
+             validVid(msg.vid) ? msg.vid : null,
+             Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
   } else if (msg.t === "answer"){
-    applyAnswer(idx, String(msg.text || "").slice(0, 120));
+    applyAnswer(idx, String(msg.text || "").slice(0, 120),
+                validVid(msg.vid) ? msg.vid : null,
+                Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
   } else if (msg.t === "vote"){
     if (msg.enc && O.keys){
       decryptWith(O.keys.priv, msg.enc).then(function(obj){
@@ -1770,6 +2556,16 @@ function applySpeakDone(idx){
   if (H.order[H.speakPos] !== idx && idx !== 0) return;
   advanceSpeak();
 }
+function applySpeak(idx, text, vid, dur){
+  var H = O.host;
+  if (H.phase !== "speak") return;
+  if (H.order[H.speakPos] !== idx) return;
+  if (!text.trim() && !vid) return;
+  if (!H.speeches) H.speeches = [];
+  H.speeches.push({ from: idx, round: H.round, runoff: H.runoff,
+                    text: text.trim(), vid: vid || null, dur: dur || 0 });
+  advanceSpeak();
+}
 function advanceSpeak(){
   var H = O.host;
   H.speakPos++;
@@ -1786,24 +2582,28 @@ function advanceSpeak(){
   }
   publishState();
 }
-function applyAsk(idx, toName, text){
+function applyAsk(idx, toName, text, vid, dur){
   var H = O.host;
   if (H.phase !== "ask") return;
   var p = H.players[idx];
   if (!p.alive || p.asked) return;
+  if (!text.trim() && !vid) return;
   var to = -1;
   H.players.forEach(function(q, i){ if (q.name === toName) to = i; });
   if (to < 0 || to === idx || !H.players[to].alive) return;
   p.asked = true;
-  H.qa.push({ from: idx, to: to, text: text.trim(), answer: "" });
+  H.qa.push({ from: idx, to: to, text: text.trim(), answer: "",
+              vid: vid || null, dur: dur || 0, aVid: null, aDur: 0 });
   publishState();
 }
-function applyAnswer(idx, text){
+function applyAnswer(idx, text, vid, dur){
   var H = O.host;
-  if (!text.trim()) return;
+  if (!text.trim() && !vid) return;
   for (var i = 0; i < H.qa.length; i++){
-    if (H.qa[i].to === idx && !H.qa[i].answer){
+    if (H.qa[i].to === idx && !H.qa[i].answer && !H.qa[i].aVid){
       H.qa[i].answer = text.trim();
+      H.qa[i].aVid = vid || null;
+      H.qa[i].aDur = dur || 0;
       publishState();
       return;
     }
@@ -1889,6 +2689,7 @@ function startOnlineGame(){
   H.speakPos = 0;
   H.runoff = false;
   H.qa = [];
+  H.speeches = [];
   H.tie = null; H.tiePending = false; H.candidates = null;
   H.lastOut = -1; H.winner = null;
   H.phase = "deal";
@@ -1994,6 +2795,8 @@ function renderOnline(){
   else if (v.phase === "end") renderOnEnd(ph, v);
   else if (v.phase === "closed") renderOnClosed(ph, v);
 
+  bindVoiceUI(ph);
+  voiceOrphanCheck(ph);
   Object.keys(saved).forEach(function(id){
     var el = $(id);
     if (el && el.value !== saved[id]) el.value = saved[id];
@@ -2112,11 +2915,17 @@ function renderOnSpeak(ph, v){
     (O.myWord ? " · 你的词已隐藏，忘了可点下方再看" : "") + "</small></div>" +
     '<div class="timer" id="on-timer">1:00</div>';
   if (isMe){
-    html += '<button type="button" class="btn" id="on-speak-done">我说完了，下一位</button>';
+    html += '<div class="field"><label for="on-speak-text">你的发言（一句话描述你的词）</label>' +
+      '<input type="text" id="on-speak-text" data-voice-draft="speak" value="' +
+      esc(VoiceUI.draft.speak || "") +
+      '" placeholder="打字，或点下方录语音转文字" maxlength="120" /></div>' +
+      voiceComposerHtml("speak") +
+      '<button type="button" class="btn" id="on-speak-send">发送发言，下一位</button>' +
+      '<button type="button" class="btn ghost" id="on-speak-done">已在群里说过了，直接下一位</button>';
   } else if (isHost){
     html += '<button type="button" class="btn ghost" id="on-speak-skip">房主：跳过 / 下一位</button>';
   } else {
-    html += '<p class="hint" style="text-align:center">在群里听 ' + esc(cur || "") + " 描述，轮到你时这里会提醒</p>";
+    html += '<p class="hint" style="text-align:center">等 ' + esc(cur || "") + " 发言，发言的文字和语音会出现在这里，轮到你时这里会提醒</p>";
   }
   if (O.myWord){
     html += '<button type="button" class="btn ghost" id="on-peek">' +
@@ -2128,11 +2937,31 @@ function renderOnSpeak(ph, v){
     var mark = i < v.speakPos ? "✓" : (i + 1);
     return '<li class="' + cls + '"><span class="n">' + mark + "</span>" + esc(name) +
       (name === O.myName ? "（我）" : "") + "</li>";
-  }).join("") + "</ol>";
+  }).join("") + "</ol>" +
+    speechesHtml((v.speeches || []).filter(function(sp){ return sp.round === v.round; }));
   ph.innerHTML = html;
   updateOnTimer();
+  var send = $("on-speak-send");
+  if (send) send.onclick = function(){
+    var text = $("on-speak-text").value.trim().slice(0, 120);
+    if (!text && !hasReadyVoice("speak")){
+      toast("先打字或录语音发言；已在群里说过就点下面的按钮");
+      return;
+    }
+    sendVoiceComposer("speak", function(vid, dur){
+      O.wordShown = false;
+      if (isHost) applySpeak(0, text, vid, dur);
+      else sendUp({ t: "speak", text: text, vid: vid, dur: dur });
+      toast("发言已发送");
+    });
+  };
   var done = $("on-speak-done");
   if (done) done.onclick = function(){
+    if (VoiceUI.ctx === "speak" && VoiceUI.state !== "idle"){
+      toast("先停止录音或删除语音；想发语音就点「发送发言」");
+      return;
+    }
+    delete VoiceUI.draft.speak;
     O.wordShown = false;
     if (isHost) applySpeakDone(0); else sendUp({ t: "speakDone" });
   };
@@ -2155,13 +2984,20 @@ function qaListHtml(v, withAnswerBox){
   if (!v.qa.length) return "";
   return v.qa.map(function(q, i){
     var html = '<div class="qa-item"><b>' + esc(q.from) + "</b> @ <b>" + esc(q.to) + "</b>" +
-      (q.text ? "：" + esc(q.text) : "");
-    if (q.answer) html += '<div class="ans">↳ ' + esc(q.to) + " 回答：" + esc(q.answer) + "</div>";
-    else if (withAnswerBox && q.to === O.myName){
+      (q.text ? "：" + esc(q.text) : "") +
+      (q.vid ? voiceBarHtml(q.vid, q.dur) : "");
+    if (q.answer || q.aVid){
+      html += '<div class="ans">↳ ' + esc(q.to) + " 回答" +
+        (q.answer ? "：" + esc(q.answer) : "") + "</div>" +
+        (q.aVid ? voiceBarHtml(q.aVid, q.aDur) : "");
+    } else if (withAnswerBox && q.to === O.myName){
       html += '<div class="field"><input type="text" id="ans-' + i +
-        '" placeholder="输入你的回答" maxlength="120" /></div>' +
-        '<button type="button" class="mini solid" data-answer="' + i +
-        '" style="margin-top:8px">发送回答</button>';
+        '" data-voice-draft="ans-' + i + '" value="' +
+        esc(VoiceUI.draft["ans-" + i] || "") +
+        '" placeholder="打字回答，或点下方录语音" maxlength="120" /></div>' +
+        voiceComposerHtml("ans-" + i) +
+        '<button type="button" class="btn" data-answer="' + i +
+        '">发送回答</button>';
     } else html += '<div class="ans">↳ 等待 ' + esc(q.to) + " 回答…</div>";
     return html + "</div>";
   }).join("");
@@ -2169,11 +3005,18 @@ function qaListHtml(v, withAnswerBox){
 function bindAnswerBoxes(ph){
   ph.querySelectorAll("[data-answer]").forEach(function(b){
     b.onclick = function(){
-      var input = $("ans-" + b.getAttribute("data-answer"));
-      var text = input ? input.value.trim() : "";
-      if (!text){ toast("先写回答"); return; }
-      if (O.role === "host") applyAnswer(0, text);
-      else sendUp({ t: "answer", text: text });
+      var ctx = "ans-" + b.getAttribute("data-answer");
+      var input = $(ctx);
+      var text = input ? input.value.trim().slice(0, 120) : "";
+      if (!text && !hasReadyVoice(ctx)){
+        toast("先打字或录语音回答");
+        return;
+      }
+      sendVoiceComposer(ctx, function(vid, dur){
+        if (O.role === "host") applyAnswer(0, text, vid, dur);
+        else sendUp({ t: "answer", text: text, vid: vid, dur: dur });
+        toast("回答已发送");
+      });
     };
   });
 }
@@ -2192,12 +3035,16 @@ function renderOnAsk(ph, v){
         return '<option value="' + esc(p.name) + '">' + esc(p.name) + "</option>";
       }).join("") + '</select></div>' +
       '<div class="field"><label>你的问题</label>' +
-      '<input type="text" id="on-ask-text" placeholder="如：这个东西能吃吗？" maxlength="60" /></div>' +
+      '<input type="text" id="on-ask-text" data-voice-draft="ask" value="' +
+      esc(VoiceUI.draft.ask || "") +
+      '" placeholder="打字，或点下方录语音转文字，如：这个东西能吃吗？" maxlength="60" /></div>' +
+      voiceComposerHtml("ask") +
       '<button type="button" class="btn" id="on-ask-send">发送提问</button>';
   } else if (me && me.alive){
     html += '<p class="hint">你已经问过了，等其他人问完' +
       (isHost ? "，或直接开始投票" : "，房主会开始投票") + "。</p>";
   }
+  html += speechesHtml((v.speeches || []).filter(function(sp){ return sp.round === v.round; }));
   html += qaListHtml(v, true);
   if (isHost){
     html += '<button type="button" class="btn" id="on-to-vote">提问结束，开始投票</button>';
@@ -2207,10 +3054,16 @@ function renderOnAsk(ph, v){
   var send = $("on-ask-send");
   if (send) send.onclick = function(){
     var to = $("on-ask-target").value;
-    var text = $("on-ask-text").value.trim();
-    if (!text){ toast("先写问题"); return; }
-    if (isHost) applyAsk(0, to, text);
-    else sendUp({ t: "ask", to: to, text: text });
+    var text = $("on-ask-text").value.trim().slice(0, 60);
+    if (!text && !hasReadyVoice("ask")){
+      toast("先打字或录语音写问题");
+      return;
+    }
+    sendVoiceComposer("ask", function(vid, dur){
+      if (isHost) applyAsk(0, to, text, vid, dur);
+      else sendUp({ t: "ask", to: to, text: text, vid: vid, dur: dur });
+      toast("提问已发送");
+    });
   };
   if (isHost){
     $("on-to-vote").onclick = function(){
@@ -2243,7 +3096,9 @@ function renderOnVote(ph, v){
           '">房主指定淘汰 ' + esc(name) + "</button>";
       });
     }
-    ph.innerHTML = html + qaListHtml(v, false);
+    ph.innerHTML = html +
+      speechesHtml((v.speeches || []).filter(function(sp){ return sp.round === v.round; })) +
+      qaListHtml(v, false);
     if (isHost){
       $("on-tie-speak").onclick = function(){
         var H = O.host;
@@ -2293,6 +3148,7 @@ function renderOnVote(ph, v){
       (p.voted ? '<span class="done-tag">✓ 已投票</span>'
                : '<span class="done-tag" style="color:var(--muted)">未投票</span>') + "</div>";
   }).join("") + "</div>";
+  html += speechesHtml((v.speeches || []).filter(function(sp){ return sp.round === v.round; }));
   html += qaListHtml(v, false);
   if (isHost){
     html += '<button type="button" class="btn ghost" id="on-open-vote">房主：提前开票（未投的算弃票）</button>';
@@ -2373,6 +3229,7 @@ function renderOnEnd(ph, v){
           (p.spy ? "卧底" : "平民") + "</span></div>";
       }).join("") + "</div>";
   } else html += "</div>";
+  html += speechesHtml(v.speeches || [], "本局发言记录");
   if (isHost){
     html += '<button type="button" class="btn" id="on-again">再来一局（同玩家，换新词）</button>';
   } else {
