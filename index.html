@@ -137,6 +137,11 @@
   .timer.low{color:var(--danger)}
   .now-speaker{text-align:center;font-size:22px;font-weight:800;margin:14px 0 4px}
   .now-speaker small{display:block;color:var(--muted);font-size:14px;font-weight:400;margin-top:4px;line-height:1.6}
+  .rule-tip{
+    margin:12px auto 0;max-width:520px;text-align:center;background:var(--chip);
+    border:1px solid var(--gold);border-radius:999px;padding:9px 16px;
+    font-size:15px;font-weight:800;color:var(--accent-dark);line-height:1.5;
+  }
   .qa-item{
     background:var(--card2);border:1px solid var(--line);border-radius:12px;
     padding:10px 14px;margin-top:8px;font-size:15px;line-height:1.65;
@@ -425,7 +430,7 @@
       <summary>玩法说明</summary>
       <ol>
         <li><b>抽卡：</b>每局一对相近的词，平民一个、卧底一个。每人只看到自己的词，不知道自己是哪一方。</li>
-        <li><b>发言：</b>按随机顺序轮流发言，每人用一句话描述自己的词，不能直接说出词本身，也不能说谐音。可以打字，也可以点「录语音」发语音条；浏览器支持时录音会自动转成文字，可修改后再发送。</li>
+        <li><b>发言：</b>按随机顺序轮流发言，每人用一句话描述自己的词，不能直接说出词本身，也不能说谐音。不可以重复回答，尽量多说一点描述词。可以打字，也可以点「录语音」发语音条；浏览器支持时录音会自动转成文字，可修改后再发送。</li>
         <li><b>@提问：</b>一轮发言后，每人可以 @ 一名玩家问一个问题，被问的人必须回答。提问和回答同样可以打字或发语音。每人限问一次。</li>
         <li><b>投票：</b>保密投票（不能投自己），票数最高的人淘汰并公布身份；平票的人再发言一轮，重新投票。</li>
         <li><b>胜负：</b>卧底全部被淘汰，平民胜；卧底人数达到或超过平民，卧底胜。没分出胜负就进入下一轮。</li>
@@ -771,13 +776,13 @@ MiniMQTT.prototype.disconnect = function () {
 <script>
 "use strict";
 var WORDS = {
-  "美食": [["苹果","梨"],["豆浆","牛奶"],["饺子","馄饨"],["火锅","麻辣烫"],["包子","馒头"],["西瓜","哈密瓜"],["咖啡","奶茶"],["蛋糕","面包"],["薯条","薯片"],["面条","米线"],["辣椒","胡椒"],["蜂蜜","白糖"],["螃蟹","龙虾"],["冰淇淋","雪糕"]],
-  "动物": [["老虎","狮子"],["熊猫","考拉"],["兔子","松鼠"],["企鹅","海豹"],["蜜蜂","蝴蝶"],["鲸鱼","鲨鱼"],["狐狸","狼"],["鸭子","鹅"],["蜘蛛","蚂蚁"],["长颈鹿","斑马"],["猫头鹰","老鹰"],["青蛙","蟾蜍"],["骆驼","羊驼"],["海豚","海狮"]],
-  "日常": [["牙刷","牙膏"],["雨伞","雨衣"],["眼镜","墨镜"],["枕头","抱枕"],["手机","平板"],["钥匙","门卡"],["毛巾","浴巾"],["镜子","玻璃"],["椅子","沙发"],["闹钟","手表"],["冰箱","空调"],["书包","行李箱"],["蜡烛","台灯"],["拖鞋","凉鞋"]],
-  "职业": [["医生","护士"],["老师","校长"],["警察","保安"],["厨师","服务员"],["司机","售票员"],["演员","歌手"],["画家","摄影师"],["农民","渔民"],["律师","法官"],["快递员","外卖员"],["理发师","化妆师"],["消防员","救生员"],["科学家","工程师"],["主持人","记者"]],
-  "娱乐": [["电影","电视剧"],["小说","漫画"],["吉他","钢琴"],["足球","篮球"],["游泳","潜水"],["唱歌","跳舞"],["下棋","打牌"],["魔术","杂技"],["演唱会","音乐会"],["游戏机","电脑"],["钓鱼","露营"],["滑雪","滑冰"],["相声","小品"],["动画片","纪录片"]],
-  "地点自然": [["海边","湖边"],["沙漠","草原"],["森林","竹林"],["雪山","冰川"],["城市","乡村"],["公园","广场"],["图书馆","书店"],["医院","药店"],["机场","火车站"],["月亮","星星"],["彩虹","晚霞"],["河流","瀑布"],["岛屿","半岛"],["山洞","隧道"]],
-  "情感抽象": [["快乐","幸福"],["勇气","自信"],["梦想","理想"],["回忆","怀念"],["自由","孤独"],["友情","爱情"],["成功","成就"],["希望","期待"],["安静","寂寞"],["温暖","温柔"],["秘密","谎言"],["习惯","爱好"],["运气","缘分"],["青春","童年"]]
+  "美食": [["苹果", "梨"],["豆浆", "牛奶"],["饺子", "馄饨"],["火锅", "麻辣烫"],["包子", "馒头"],["西瓜", "哈密瓜"],["咖啡", "奶茶"],["蛋糕", "面包"],["薯条", "薯片"],["面条", "米线"],["辣椒", "胡椒"],["蜂蜜", "白糖"],["螃蟹", "龙虾"],["冰淇淋", "雪糕"],["牛肉", "羊肉"],["寿司", "刺身"],["酸奶", "奶酪"],["橙子", "橘子"],["花生", "瓜子"],["豆腐", "豆干"]],
+  "动物": [["老虎", "狮子"],["熊猫", "考拉"],["兔子", "松鼠"],["企鹅", "海豹"],["蜜蜂", "蝴蝶"],["鲸鱼", "鲨鱼"],["狐狸", "狼"],["鸭子", "鹅"],["蜘蛛", "蚂蚁"],["长颈鹿", "斑马"],["猫头鹰", "老鹰"],["青蛙", "蟾蜍"],["骆驼", "羊驼"],["海豚", "海狮"],["河马", "犀牛"],["乌龟", "甲鱼"],["麻雀", "燕子"],["蚊子", "苍蝇"],["猴子", "猩猩"],["蝙蝠", "老鼠"]],
+  "日常": [["牙刷", "牙膏"],["雨伞", "雨衣"],["眼镜", "墨镜"],["枕头", "抱枕"],["手机", "平板"],["钥匙", "门卡"],["毛巾", "浴巾"],["镜子", "玻璃"],["椅子", "沙发"],["闹钟", "手表"],["冰箱", "空调"],["书包", "行李箱"],["蜡烛", "台灯"],["拖鞋", "凉鞋"],["梳子", "发卡"],["手套", "围巾"],["洗衣机", "烘干机"],["杯子", "碗"],["剪刀", "美工刀"],["牙线", "棉签"]],
+  "职业": [["医生", "护士"],["老师", "校长"],["警察", "保安"],["厨师", "服务员"],["司机", "售票员"],["演员", "歌手"],["画家", "摄影师"],["农民", "渔民"],["律师", "法官"],["快递员", "外卖员"],["理发师", "化妆师"],["消防员", "救生员"],["科学家", "工程师"],["主持人", "记者"],["教练", "裁判"],["园丁", "清洁工"],["船长", "机长"],["保姆", "月嫂"],["空姐", "导游"],["牙医", "兽医"]],
+  "娱乐": [["电影", "电视剧"],["小说", "漫画"],["吉他", "钢琴"],["足球", "篮球"],["游泳", "潜水"],["唱歌", "跳舞"],["下棋", "打牌"],["魔术", "杂技"],["演唱会", "音乐会"],["游戏机", "电脑"],["钓鱼", "露营"],["滑雪", "滑冰"],["相声", "小品"],["动画片", "纪录片"],["麻将", "扑克"],["乒乓球", "羽毛球"],["瑜伽", "太极"],["KTV", "酒吧"],["过山车", "摩天轮"],["剧本杀", "密室逃脱"]],
+  "地点自然": [["海边", "湖边"],["沙漠", "草原"],["森林", "竹林"],["雪山", "冰川"],["城市", "乡村"],["公园", "广场"],["图书馆", "书店"],["医院", "药店"],["机场", "火车站"],["月亮", "星星"],["彩虹", "晚霞"],["河流", "瀑布"],["岛屿", "半岛"],["山洞", "隧道"],["火山", "温泉"],["庙宇", "教堂"],["市场", "超市"],["阳台", "天台"],["地铁", "公交车"],["冰山", "雪地"]],
+  "情感抽象": [["快乐", "幸福"],["勇气", "自信"],["梦想", "理想"],["回忆", "怀念"],["自由", "孤独"],["友情", "爱情"],["成功", "成就"],["希望", "期待"],["安静", "寂寞"],["温暖", "温柔"],["秘密", "谎言"],["习惯", "爱好"],["运气", "缘分"],["青春", "童年"],["思念", "牵挂"],["嫉妒", "羡慕"],["骄傲", "自豪"],["紧张", "焦虑"],["浪漫", "温馨"],["信任", "依赖"]]
 };
 var CATS = ["随机"].concat(Object.keys(WORDS)).concat(["自定义"]);
 
@@ -819,18 +824,44 @@ function copyText(text, okMsg){
     navigator.clipboard.writeText(text).then(function(){ toast(okMsg); }, fallback);
   } else { fallback(); }
 }
+/* 抽词记忆：同一分类下抽过的词对不再重复，直到该分类词库抽完一轮
+   才重新洗牌；另外无论怎么切换分类，都不会和紧挨着的上一局重词。
+   这样点「再来一局」保证换新词，不会抽到和上一局一样的提示词。 */
+var pairBags = {};
+var lastPairKey = null;
+function pairKey(pair){ return pair.slice().sort().join("|"); }
 function pickPairFor(cat, customA, customB){
   if (cat === "自定义"){
     if (!customA || !customB) return null;
+    lastPairKey = pairKey([customA, customB]);
     return [customA, customB];
   }
-  var c = cat;
-  if (c === "随机"){
-    var keys = Object.keys(WORDS);
-    c = keys[Math.floor(Math.random() * keys.length)];
+  var pool = [];
+  if (cat === "随机"){
+    Object.keys(WORDS).forEach(function(k){
+      WORDS[k].forEach(function(p){ pool.push(p); });
+    });
+  } else {
+    pool = WORDS[cat].slice();
   }
-  var list = WORDS[c];
-  return list[Math.floor(Math.random() * list.length)];
+  var used = pairBags[cat] || (pairBags[cat] = []);
+  function freshPairs(){
+    return pool.filter(function(p){
+      var k = pairKey(p);
+      return k !== lastPairKey && used.indexOf(k) < 0;
+    });
+  }
+  var fresh = freshPairs();
+  if (!fresh.length){
+    /* 这一轮词库抽完了：清空记录重新洗牌，但仍避开上一局的词 */
+    used.length = 0;
+    fresh = freshPairs();
+    if (!fresh.length) fresh = pool;
+  }
+  var pair = fresh[Math.floor(Math.random() * fresh.length)];
+  used.push(pairKey(pair));
+  lastPairKey = pairKey(pair);
+  return pair;
 }
 
 /* ============================================================
@@ -1681,6 +1712,7 @@ function renderSpeak(ph){
   var total = S.order.length;
   var html = '<div class="now-speaker">请 ' + esc(S.players[cur].name) + " 发言" +
     "<small>第 " + (S.speakPos + 1) + " / " + total + " 位 · 用一句话描述你的词，不能说出词本身和谐音。房主可把发言打字或录语音记在这里（语音只在本机播放），转好的文字能复制到群公告</small></div>" +
+    '<p class="rule-tip">不可以重复回答，尽量多说一点描述词</p>' +
     '<div class="timer" id="timer-num">1:00</div>' +
     '<div class="btn-row">' +
     '<button type="button" class="btn ghost" id="timer-btn">开始计时</button>' +
@@ -1921,6 +1953,7 @@ function renderEnd(ph){
   $("again-btn").onclick = function(){
     var pair = pickPair();
     if (!pair){ toast("自定义词没填好，先回设置页"); backToSetup(); return; }
+    if (setup.cat === "自定义") toast("自定义词不会自动换，想换词请点「重新设置人数」回去修改");
     startGame(S.players.map(function(p){ return p.name; }), S.spyCount, pair);
   };
   $("reset-btn").onclick = backToSetup;
@@ -1949,14 +1982,14 @@ function noticeText(){
   if (S.phase === "deal"){
     return "🕵️ 谁是卧底开局啦！\n参加：" + S.players.map(function(p){ return p.name; }).join("、") +
       "（卧底 " + S.spyCount + " 人）\n我会把词卡私发给每个人，只看自己的，别说出来，你也不知道自己是平民还是卧底。\n发言顺序：\n" +
-      orderText() + "\n轮到你时用一句话描述你的词，不能直接说出词本身。";
+      orderText() + "\n轮到你时用一句话描述你的词，不能直接说出词本身。不可以重复回答，尽量多说一点描述词。";
   }
   if (S.phase === "speak"){
     var said = S.speeches.filter(function(sp){ return sp.round === S.round && sp.text; })
       .map(function(sp){ return sp.from + "：" + sp.text; });
     return "🎤 第 " + S.round + " 轮发言顺序：\n" + orderText() +
       (said.length ? "\n已发言：\n" + said.join("\n") : "") +
-      "\n现在请 " + S.players[S.order[S.speakPos]].name + " 发言，用一句话描述你的词，不能说出词本身。";
+      "\n现在请 " + S.players[S.order[S.speakPos]].name + " 发言，用一句话描述你的词，不能说出词本身。不可以重复回答，尽量多说一点描述词。";
   }
   if (S.phase === "ask"){
     var lines = S.qa.map(function(q){
@@ -2669,6 +2702,7 @@ function startOnlineGame(){
   if (n < 4){ toast("至少 4 人才能开始"); return; }
   var pair = pickPairFor(H.cat, H.customA, H.customB);
   if (!pair){ toast("自定义词没填好"); return; }
+  if (H.cat === "自定义" && H.gameSeq >= 1) toast("自定义词不会自动换，身份已重新随机分配");
   H.total = n;
   H.spyCount = Math.min(H.spyCount, maxSpyFor(n));
   var flip = Math.random() < 0.5;
@@ -2913,6 +2947,7 @@ function renderOnSpeak(ph, v){
     "<small>第 " + (v.speakPos + 1) + " / " + v.order.length +
     " 位 · 用一句话描述你的词，不能说出词本身和谐音" +
     (O.myWord ? " · 你的词已隐藏，忘了可点下方再看" : "") + "</small></div>" +
+    '<p class="rule-tip">不可以重复回答，尽量多说一点描述词</p>' +
     '<div class="timer" id="on-timer">1:00</div>';
   if (isMe){
     html += '<div class="field"><label for="on-speak-text">你的发言（一句话描述你的词）</label>' +
