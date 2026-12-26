@@ -284,6 +284,8 @@
   }
   .speech-item small{color:var(--muted)}
   .speech-item .stext{margin-top:2px;word-break:break-word}
+  .send-tag{display:inline-block;margin-left:8px;font-size:13px;color:var(--muted);font-weight:400}
+  .send-tag.failed{color:var(--danger)}
 </style>
 </head>
 <body>
@@ -576,6 +578,9 @@ function MiniMQTT(url, clientId, will) {
   this._everConnected = false;
   this._connectResolve = null;
   this._connectReject = null;
+  this._outbox = []; /* 断线/重连期间排队的消息，连上后按序补发，不静默丢弃 */
+  this._backoff = 800;
+  this._lastSeen = 0;
 }
 MiniMQTT.prototype._encStr = function (s) {
   var b = new TextEncoder().encode(s);
@@ -601,9 +606,10 @@ MiniMQTT.prototype._concat = function (parts) {
   return out;
 };
 MiniMQTT.prototype._send = function (bytes) {
-  if (this.ws && this.ws.readyState === 1) this.ws.send(bytes);
+  if (this.ws && this.ws.readyState === 1) { this.ws.send(bytes); return true; }
+  return false;
 };
-MiniMQTT.prototype.connect = function () {
+MiniMQTT.prototype.connect = function (timeoutMs) {
   var self = this;
   this.manualClose = false;
   return new Promise(function (resolve, reject) {
@@ -617,8 +623,16 @@ MiniMQTT.prototype.connect = function () {
         if (self.ws) { try { self.ws.close(); } catch (e) {} }
         r(new Error("connect timeout"));
       }
-    }, 7000);
+    }, timeoutMs || 7000);
   });
+};
+/* 网络恢复/切回前台时立刻重连，不等退避计时器 */
+MiniMQTT.prototype.reconnectNow = function () {
+  if (this.manualClose || this.connected) return;
+  if (this.ws && this.ws.readyState === 0) return; /* 正在连接中 */
+  if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+  this._backoff = 800;
+  this._open();
 };
 MiniMQTT.prototype._open = function () {
   var self = this;
@@ -647,6 +661,7 @@ MiniMQTT.prototype._open = function () {
     self._send(self._packet(0x10, self._concat(vh.concat(payload))));
   };
   ws.onmessage = function (ev) {
+    self._lastSeen = Date.now();
     var data = new Uint8Array(ev.data);
     var merged = new Uint8Array(self.buf.length + data.length);
     merged.set(self.buf, 0); merged.set(data, self.buf.length);
@@ -654,6 +669,7 @@ MiniMQTT.prototype._open = function () {
     self._drain();
   };
   ws.onclose = function () {
+    if (self.ws !== ws) return; /* 已被新连接取代的旧 socket */
     self.connected = false;
     if (self._pingTimer) { clearInterval(self._pingTimer); self._pingTimer = null; }
     if (self.onStatus) self.onStatus(false);
@@ -671,10 +687,12 @@ MiniMQTT.prototype._open = function () {
 MiniMQTT.prototype._scheduleReconnect = function () {
   var self = this;
   if (this.manualClose || this._reconnectTimer) return;
+  var delay = this._backoff;
+  this._backoff = Math.min(5000, this._backoff * 2);
   this._reconnectTimer = setTimeout(function () {
     self._reconnectTimer = null;
     if (!self.manualClose) self._open();
-  }, 2500);
+  }, delay);
 };
 MiniMQTT.prototype._drain = function () {
   while (true) {
@@ -700,12 +718,23 @@ MiniMQTT.prototype._handle = function (header, body) {
     var rc = body[1];
     if (rc === 0) {
       this.connected = true;
+      this._backoff = 800;
+      this._lastSeen = Date.now();
       var self = this;
       Object.keys(this.topics).forEach(function (t) { self._subscribeWire(t); });
+      /* 补发断线期间排队的消息（提问/回答/状态等），按原顺序 */
+      var queued = this._outbox;
+      this._outbox = [];
+      queued.forEach(function (bytes) { self._send(bytes); });
       if (this._pingTimer) clearInterval(this._pingTimer);
       this._pingTimer = setInterval(function () {
+        /* 弱网下连接可能假死：长时间收不到任何包就主动断开重连 */
+        if (Date.now() - self._lastSeen > 40000) {
+          if (self.ws) { try { self.ws.close(); } catch (e) {} }
+          return;
+        }
         self._send(self._packet(0xC0, new Uint8Array(0)));
-      }, 25000);
+      }, 15000);
       if (this.onStatus) this.onStatus(true);
       if (this._everConnected && this.onReconnect) this.onReconnect();
       this._everConnected = true;
@@ -759,7 +788,13 @@ MiniMQTT.prototype.publish = function (topic, payload, opts) {
     parts.push(new Uint8Array([(pid >> 8) & 255, pid & 255]));
   }
   parts.push(new TextEncoder().encode(payload));
-  this._send(this._packet(header, this._concat(parts)));
+  var bytes = this._packet(header, this._concat(parts));
+  if (this.connected && this._send(bytes)) return;
+  /* 没连上时排队等待补发（语音分片除外，断线后整条重传） */
+  if (!this.manualClose && opts.queue !== false) {
+    this._outbox.push(bytes);
+    if (this._outbox.length > 120) this._outbox.shift();
+  }
 };
 MiniMQTT.prototype.disconnect = function () {
   this.manualClose = true;
@@ -976,6 +1011,16 @@ function voiceBarHtml(vid, dur){
     (O ? '<button type="button" class="mini" data-voice-req="' + esc(vid) + '">重新接收</button>' : "") +
     "</div>";
 }
+function sendTagHtml(pending, own, sendState, eid){
+  if (!pending || !own) return "";
+  if (sendState === "failed"){
+    return '<span class="send-tag failed">没送达</span>' +
+      '<button type="button" class="mini" data-retry-eid="' + esc(eid || "") +
+      '" style="margin-left:6px">点此重发</button>';
+  }
+  if (sendState === "retry") return '<span class="send-tag">网络慢，正在重发…</span>';
+  return '<span class="send-tag">发送中…</span>';
+}
 function speechesHtml(list, title){
   if (!list || !list.length) return "";
   var html = '<div class="speech-list"><div class="speech-title">' +
@@ -983,6 +1028,7 @@ function speechesHtml(list, title){
   list.forEach(function(sp){
     html += '<div class="speech-item"><b>' + esc(sp.from) + "</b>" +
       (sp.round ? " <small>第 " + sp.round + " 轮" + (sp.runoff ? " · 平票加赛" : "") + "</small>" : "") +
+      sendTagHtml(sp.pending, sp.own, sp.sendState, sp.eid) +
       (sp.text ? '<div class="stext">' + esc(sp.text) + "</div>" : "") +
       (sp.vid ? voiceBarHtml(sp.vid, sp.dur) : "") + "</div>";
   });
@@ -1307,7 +1353,34 @@ function stopSpeechRecognition(){
     VoiceUI.sr = null;
   }
 }
-/* ---------- 发送：分片广播后回调 done(vid,dur)；失败不回调，保留语音可重试 ---------- */
+/* ---------- 发送：先回调 done(vid,dur) 让文字/提问立刻发出，
+   语音分片随后在后台广播，避免大语音堵住提问；断线则重连后自动补发 ---------- */
+var pendingVoiceUploads = {}; /* vid -> true，等待重连后补发 */
+var uploadingVoices = {};
+function uploadVoiceInBackground(vid){
+  if (!O) return;
+  if (!O.connected){
+    pendingVoiceUploads[vid] = true;
+    toast("网络不稳，文字已先发，语音将在重连后自动发送");
+    return;
+  }
+  if (uploadingVoices[vid]) return;
+  uploadingVoices[vid] = true;
+  publishVoiceChunks(vid, null, function(){
+    delete uploadingVoices[vid];
+    delete pendingVoiceUploads[vid];
+  }, function(){
+    delete uploadingVoices[vid];
+    pendingVoiceUploads[vid] = true;
+    toast("语音发送中断，文字已先发；重连后会自动补发语音");
+  });
+}
+function flushPendingVoiceUploads(){
+  if (!O || !O.connected) return;
+  Object.keys(pendingVoiceUploads).forEach(function(vid){
+    uploadVoiceInBackground(vid);
+  });
+}
 function publishVoiceChunks(vid, onProgress, onDone, onFail){
   var entry = voiceStore[vid];
   if (!entry || !entry.complete || !O){ onFail(); return; }
@@ -1325,10 +1398,10 @@ function publishVoiceChunks(vid, onProgress, onDone, onFail){
       mime: entry.mime, dur: entry.dur,
       from: O.myId, name: O.myName,
       data: b64.slice(seq * VOICE_CHUNK, (seq + 1) * VOICE_CHUNK)
-    }));
+    }), { queue: false });
     seq++;
     if (onProgress) onProgress(seq, total);
-    setTimeout(next, 45);
+    setTimeout(next, 25);
   }
   next();
 }
@@ -1345,28 +1418,12 @@ function sendVoiceComposer(ctx, done){
     return;
   }
   var vid = VoiceUI.vid, dur = VoiceUI.dur;
-  if (!O){
-    /* 房主主持模式：语音只在本机播放 */
-    resetVoiceUI(ctx);
-    done(vid, dur);
-    return;
-  }
-  if (!O.connected){
-    toast("联机已断开，语音还没发出去。等重连后再点发送，语音不会丢");
-    return;
-  }
-  VoiceUI.state = "sending";
-  rerenderCurrent();
-  publishVoiceChunks(vid, function(sent, total){
-    setVoiceStatus(ctx, "正在发送语音（" + sent + " / " + total + "），请稍等");
-  }, function(){
-    resetVoiceUI(ctx);
-    done(vid, dur);
-  }, function(){
-    if (VoiceUI.ctx === ctx && VoiceUI.state === "sending") VoiceUI.state = "ready";
-    rerenderCurrent();
-    toast("语音发送中断（网络断开），还没发出去。重连后点发送重试，或删除语音只发文字");
-  });
+  resetVoiceUI(ctx);
+  /* 先发文字/提问本身（回调里乐观显示+事件广播），语音分片后台跟上，
+     不让提问排在整条语音后面等上传 */
+  done(vid, dur);
+  if (O) uploadVoiceInBackground(vid);
+  /* 房主主持模式（无 O）：语音只在本机播放，无需上传 */
 }
 function hasReadyVoice(ctx){
   return VoiceUI.state === "ready" && VoiceUI.ctx === ctx && !!VoiceUI.vid;
@@ -1443,7 +1500,7 @@ function requestVoice(vid, manual){
   entry.reqAttempt = (entry.reqAttempt || 0) + 1;
   O.mqtt.publish(topicBase(O.room) + "voice", JSON.stringify({
     t: "vreq", vid: vid, attempt: entry.reqAttempt, from: O.myId
-  }));
+  }), { queue: false });
   if (manual) toast("已请求重新发送这条语音，请稍等");
   scheduleVoiceCheck(vid, true);
 }
@@ -2019,21 +2076,27 @@ $("copy-notice-btn").onclick = function(){
 /* ============================================================
    联机房间模式
    房主端是权威状态源，经公共 MQTT over WebSocket 同步：
-   - muse-wodi/v1/<房间号>/down        房主广播的公开状态（retained）
-   - muse-wodi/v1/<房间号>/up          玩家操作发给房主
+   - muse-wodi/v1/<房间号>/down        房主广播的公开状态（retained，全量对账）
+   - muse-wodi/v1/<房间号>/up          玩家操作发给房主（权威处理）
+   - muse-wodi/v1/<房间号>/evt         发言/提问/回答轻量事件直达广播：
+                                        先到先显示，不等房主全量状态绕一圈，
+                                        随后由 down 全量状态对账去重（eid）
    - muse-wodi/v1/<房间号>/p/<玩家id>  私发给单个玩家的词卡/提示
    - muse-wodi/v1/<房间号>/voice       语音条分片广播/重传请求（见语音模块）
    词卡和投票用 ECDH+AES-GCM 加密后传输，旁人订阅到也看不懂；
    浏览器不支持 WebCrypto 时退回明文私发。
    ============================================================ */
-/* 联机通道（公共 MQTT 服务器）。房主建房时按顺序自动尝试，
-   房间号第一位数字就是通道编号，加入的人按房间号连同一个通道，
-   保证大家在同一个房间里。 */
+/* 联机通道（公共 MQTT 服务器）。房间号第一位数字就是通道编号（下标+1），
+   加入的人按房间号连同一个通道，保证大家在同一个房间里。
+   编号只能往后追加、不能改顺序，否则旧房间号会连错通道；
+   建房尝试顺序单独排：国内通道优先，提问/回答的往返延迟最低。 */
 var BROKERS = [
   "wss://broker.emqx.io:8084/mqtt",
   "wss://broker.hivemq.com:8884/mqtt",
-  "wss://test.mosquitto.org:8081/mqtt"
+  "wss://test.mosquitto.org:8081/mqtt",
+  "wss://broker-cn.emqx.io:8084/mqtt"
 ];
+var BROKER_TRY_ORDER = [3, 0, 1, 2];
 function brokerIdxForRoom(room){
   var d = parseInt(String(room).charAt(0), 10);
   return (d >= 1 && d <= BROKERS.length) ? d - 1 : 0;
@@ -2183,10 +2246,11 @@ $("create-room-btn").onclick = function(){
   });
 };
 
-function tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt){
-  if (brokerIdx >= BROKERS.length) return Promise.reject(new Error("all brokers failed"));
-  showNetProgress("正在连接游戏服务器（通道 " + (brokerIdx + 1) + " / " +
-    BROKERS.length + "），请稍等…");
+function tryCreateRoom(name, keys, customA, customB, tryPos, attempt){
+  if (tryPos >= BROKER_TRY_ORDER.length) return Promise.reject(new Error("all brokers failed"));
+  var brokerIdx = BROKER_TRY_ORDER[tryPos];
+  showNetProgress("正在连接游戏服务器（通道 " + (tryPos + 1) + " / " +
+    BROKER_TRY_ORDER.length + "），请稍等…");
   /* 房间号第一位是通道编号，后五位随机 */
   var suffix = String(Math.floor(Math.random() * 100000));
   while (suffix.length < 5) suffix = "0" + suffix;
@@ -2207,19 +2271,22 @@ function tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt){
       } catch(e){}
     } else if (topic === base + "up" && O && O.role === "host"){
       handleUpMessage(payload);
+    } else if (topic === base + "evt" && O){
+      handleEvtMessage(payload);
     } else if (topic === base + "voice" && O){
       handleVoiceMessage(payload);
     }
   };
-  return mqtt.connect().then(function(){
+  return mqtt.connect(tryPos === 0 ? 4500 : 6500).then(function(){
     mqtt.subscribe(base + "down");
     mqtt.subscribe(base + "up");
+    mqtt.subscribe(base + "evt");
     mqtt.subscribe(base + "voice");
-    return new Promise(function(r){ setTimeout(r, 900); });
+    return new Promise(function(r){ setTimeout(r, 500); });
   }).then(function(){
     if (collision && attempt < 3){
       mqtt.disconnect();
-      return tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt + 1);
+      return tryCreateRoom(name, keys, customA, customB, tryPos, attempt + 1);
     }
     O = {
       role: "host", room: room, myId: myId, myName: name, mqtt: mqtt, keys: keys,
@@ -2240,17 +2307,19 @@ function tryCreateRoom(name, keys, customA, customB, brokerIdx, attempt){
       }
     };
     mqtt.onStatus = function(ok){ if (O) { O.connected = ok; renderConnPill(); } };
-    mqtt.onReconnect = function(){ if (O && O.role === "host") publishState(); };
+    mqtt.onReconnect = function(){
+      if (O && O.role === "host"){ publishState(); flushPendingVoiceUploads(); }
+    };
     showOnlineScreen();
     publishState();
     toast("房间已创建，把房间号发到群里吧");
   }).catch(function(err){
     /* 当前通道连不上，自动换下一个通道重试 */
     try { mqtt.disconnect(); } catch(e){}
-    if (brokerIdx + 1 < BROKERS.length){
-      showNetProgress("通道 " + (brokerIdx + 1) + " 连不上，正在自动切换到通道 " +
-        (brokerIdx + 2) + "…");
-      return tryCreateRoom(name, keys, customA, customB, brokerIdx + 1, 0);
+    if (tryPos + 1 < BROKER_TRY_ORDER.length){
+      showNetProgress("通道 " + (tryPos + 1) + " 连不上，正在自动切换到通道 " +
+        (tryPos + 2) + "…");
+      return tryCreateRoom(name, keys, customA, customB, tryPos + 1, 0);
     }
     throw err;
   });
@@ -2280,15 +2349,20 @@ $("join-room-btn").onclick = function(){
     mqtt.onMessage = function(topic, payload){
       if (!O) return;
       if (topic === base + "down") handleDownMessage(payload);
+      else if (topic === base + "evt") handleEvtMessage(payload);
       else if (topic === base + "p/" + myId) handlePrivateMessage(payload);
       else if (topic === base + "voice") handleVoiceMessage(payload);
     };
     mqtt.onStatus = function(ok){ if (O) { O.connected = ok; renderConnPill(); } };
     mqtt.onReconnect = function(){
-      if (O && O.role === "player"){ sendJoin(); requestMissingVoices(); }
+      if (O && O.role === "player"){
+        sendJoin(); requestMissingVoices(); flushPendingVoiceUploads();
+        retryOwnPending(true);
+      }
     };
     return mqtt.connect().then(function(){
       mqtt.subscribe(base + "down");
+      mqtt.subscribe(base + "evt");
       mqtt.subscribe(base + "p/" + myId);
       mqtt.subscribe(base + "voice");
       O.connected = true;
@@ -2340,6 +2414,8 @@ function joinedYet(){
     O.view.players.some(function(p){ return p.name === O.myName; }));
 }
 function showOnlineScreen(){
+  pendingEvts = [];
+  hostSeenEids = {};
   $("screen-home").hidden = true;
   $("screen-game").hidden = true;
   $("screen-online").hidden = false;
@@ -2354,6 +2430,10 @@ function leaveOnline(toastMsg){
     deleteReadyVoice(true);
   }
   stopVoicePlayback();
+  pendingEvts = [];
+  hostSeenEids = {};
+  pendingVoiceUploads = {};
+  uploadingVoices = {};
   if (O && O.mqtt) O.mqtt.disconnect();
   O = null;
   $("screen-online").hidden = true;
@@ -2389,12 +2469,15 @@ function handleDownMessage(payload){
   var st;
   try { st = JSON.parse(payload); } catch(e){ return; }
   if (!st || st.t !== "state" || st.room !== O.room) return;
+  if (st.seq && O.lastSeq && st.seq < O.lastSeq) return; /* 旧状态不覆盖新状态 */
+  if (st.seq) O.lastSeq = st.seq;
   O.view = st;
   if (st.phase === "closed"){
     renderOnline();
     if (O.mqtt) O.mqtt.disconnect();
     return;
   }
+  reconcilePending(); /* 全量状态对账：已确认的乐观条目去重，未确认的保留显示 */
   renderOnline();
 }
 function handlePrivateMessage(payload){
@@ -2433,6 +2516,242 @@ function sendUp(msg){
   O.mqtt.publish(topicBase(O.room) + "up", JSON.stringify(msg));
 }
 
+/* ---------- 轻量事件直达 + 本地乐观显示 ----------
+   发言/提问/回答不再等「玩家→房主→全量状态→大家」两跳：
+   发送者点击后立刻在自己界面显示（发送中标记），同时把小事件
+   直接广播给所有人先行显示；房主收到事件/up 后权威处理并广播
+   全量状态，大家再按 eid 对账去重。弱网超时自动重发，仍失败
+   显示「没送达」和重发按钮，不静默。 */
+var pendingEvts = [];
+var hostSeenEids = {};
+function newEid(){ return randId(); }
+function publishEvt(msg){
+  if (!O) return;
+  if (O.role === "host" && msg.eid) hostSeenEids[msg.eid] = true;
+  O.mqtt.publish(topicBase(O.room) + "evt", JSON.stringify(msg), { qos: 0 });
+}
+function entryConfirmedIn(view, e){
+  if (!view) return false;
+  if (e.kind === "ask"){
+    return (view.qa || []).some(function(q){
+      return !q.pending && ((e.eid && q.eid === e.eid) ||
+        (q.from === e.from && q.to === e.to && q.text === e.text &&
+         (q.vid || null) === (e.vid || null)));
+    });
+  }
+  if (e.kind === "answer"){
+    return (view.qa || []).some(function(q){
+      return !q.aPending && ((e.eid && q.aEid === e.eid) ||
+        (q.to === e.from && q.answer === e.text &&
+         (q.aVid || null) === (e.vid || null) && (e.text || e.vid)));
+    });
+  }
+  if (e.kind === "speak"){
+    return (view.speeches || []).some(function(sp){
+      return !sp.pending && ((e.eid && sp.eid === e.eid) ||
+        (sp.from === e.from && sp.round === e.round && sp.text === e.text &&
+         (sp.vid || null) === (e.vid || null)));
+    });
+  }
+  if (e.kind === "speakDone"){
+    if (view.phase !== "speak") return true;
+    var i = (view.order || []).indexOf(e.from);
+    return i >= 0 && i < view.speakPos;
+  }
+  return false;
+}
+function mergePendingIntoView(){
+  if (!O || !O.view || !O.view.players) return;
+  var v = O.view;
+  if (!v.qa) v.qa = [];
+  if (!v.speeches) v.speeches = [];
+  var drop = [];
+  function markDrop(e, toastMsg){
+    if (drop.indexOf(e) >= 0) return;
+    drop.push(e);
+    if (toastMsg && e.own) toast(toastMsg);
+  }
+  for (var pass = 0; pass < 2; pass++){
+    pendingEvts.forEach(function(e){
+      if (drop.indexOf(e) >= 0) return;
+      if (entryConfirmedIn(v, e)){ markDrop(e); return; }
+      if (e.round && v.round && e.round < v.round){ markDrop(e); return; }
+      if (e.kind === "ask"){
+        if (v.phase === "ask"){
+          var q = null;
+          v.qa.forEach(function(x){ if (x.eid === e.eid) q = x; });
+          if (!q){
+            q = { from: e.from, to: e.to, text: e.text, answer: "",
+                  vid: e.vid || null, dur: e.dur || 0,
+                  aVid: null, aDur: 0, eid: e.eid, aEid: null };
+            v.qa.push(q);
+          }
+          q.pending = true; q.own = e.own; q.sendState = e.sendState;
+          v.players.forEach(function(p){ if (p.name === e.from) p.asked = true; });
+        } else if (v.phase === "vote" || v.phase === "result" || v.phase === "end"){
+          markDrop(e, "有一条提问没送达房主，已撤销显示");
+        }
+      } else if (e.kind === "answer"){
+        if (v.phase === "ask"){
+          var target = null;
+          v.qa.forEach(function(x){ if (x.aEid === e.eid) target = x; });
+          if (!target){
+            for (var i = 0; i < v.qa.length; i++){
+              if (v.qa[i].to === e.from && !v.qa[i].answer && !v.qa[i].aVid){
+                target = v.qa[i]; break;
+              }
+            }
+          }
+          if (target){
+            target.answer = e.text;
+            target.aVid = e.vid || null;
+            target.aDur = e.dur || 0;
+            target.aEid = e.eid;
+            target.aPending = true; target.aOwn = e.own;
+            target.aSendState = e.sendState;
+          }
+        } else if (v.phase === "vote" || v.phase === "result" || v.phase === "end"){
+          markDrop(e, "有一条回答没送达房主，已撤销显示");
+        }
+      } else if (e.kind === "speak"){
+        if (v.phase === "speak"){
+          var sp = null;
+          v.speeches.forEach(function(x){ if (x.eid === e.eid) sp = x; });
+          if (!sp){
+            sp = { from: e.from, round: e.round || v.round, runoff: !!v.runoff,
+                   text: e.text, vid: e.vid || null, dur: e.dur || 0, eid: e.eid };
+            v.speeches.push(sp);
+          }
+          sp.pending = true; sp.own = e.own; sp.sendState = e.sendState;
+          if (v.order && v.order[v.speakPos] === e.from) v.speakPos++;
+        } else if (v.phase === "ask" || v.phase === "vote" ||
+                   v.phase === "result" || v.phase === "end"){
+          markDrop(e, "有一条发言没送达房主，已撤销显示");
+        }
+      } else if (e.kind === "speakDone"){
+        if (v.phase === "speak"){
+          if (v.order && v.order[v.speakPos] === e.from) v.speakPos++;
+        } else markDrop(e);
+      }
+    });
+  }
+  if (drop.length){
+    pendingEvts = pendingEvts.filter(function(e){ return drop.indexOf(e) < 0; });
+  }
+}
+function reconcilePending(){
+  mergePendingIntoView();
+}
+function addPending(e){
+  if (pendingEvts.some(function(x){ return x.eid === e.eid; })) return;
+  e.ts = Date.now();
+  e.lastTry = e.ts;
+  e.retries = 0;
+  e.sendState = e.sendState || "sending";
+  pendingEvts.push(e);
+  mergePendingIntoView();
+  renderOnline();
+}
+/* 发送发言/提问/回答：房主本地权威处理；玩家先乐观显示再广播事件+上报房主 */
+function dispatchAction(entry, evtMsg, upMsg, hostApply){
+  if (O.role === "host"){
+    publishEvt(evtMsg);
+    hostApply();
+  } else {
+    entry.msg = evtMsg;
+    entry.upMsg = upMsg;
+    addPending(entry);
+    publishEvt(evtMsg);
+    sendUp(upMsg);
+  }
+}
+function republishPending(e){
+  if (!O || !O.connected) return;
+  if (e.msg) publishEvt(e.msg);
+  if (e.upMsg) sendUp(e.upMsg);
+}
+function retryOwnPending(){
+  pendingEvts.forEach(function(e){ if (e.own) republishPending(e); });
+}
+setInterval(function(){
+  if (!O || !pendingEvts.length) return;
+  var now = Date.now(), changed = false;
+  pendingEvts.slice().forEach(function(e){
+    if (!e.own){
+      if (now - e.ts > 20000){
+        pendingEvts.splice(pendingEvts.indexOf(e), 1);
+        changed = true;
+      }
+      return;
+    }
+    var age = now - e.ts;
+    if (age > 12000 && e.sendState !== "failed"){
+      e.sendState = "failed";
+      changed = true;
+    } else if (O.connected && age > 4000 && e.retries < 3 &&
+               now - (e.lastTry || e.ts) > 4000){
+      e.retries++;
+      e.lastTry = now;
+      republishPending(e);
+      if (e.sendState !== "retry"){ e.sendState = "retry"; changed = true; }
+    }
+  });
+  if (changed){ mergePendingIntoView(); renderOnline(); }
+}, 1000);
+function bindRetryButtons(ph){
+  ph.querySelectorAll("[data-retry-eid]").forEach(function(b){
+    b.onclick = function(){
+      var eid = b.getAttribute("data-retry-eid");
+      var e = null;
+      pendingEvts.forEach(function(x){ if (x.eid === eid) e = x; });
+      if (!e) return;
+      e.ts = Date.now();
+      e.lastTry = e.ts;
+      e.retries = 0;
+      e.sendState = "retry";
+      if (O && O.connected) republishPending(e);
+      else toast("网络还没恢复，已排队，重连后自动发送");
+      mergePendingIntoView();
+      renderOnline();
+    };
+  });
+}
+function handleEvtMessage(payload){
+  var msg;
+  try { msg = JSON.parse(payload); } catch(e){ return; }
+  if (!msg || !O) return;
+  var kind = msg.t;
+  if (kind !== "ask" && kind !== "answer" && kind !== "speak" && kind !== "speakDone") return;
+  var eid = typeof msg.eid === "string" ? msg.eid.slice(0, 32) : "";
+  var from = String(msg.from || "").slice(0, 10);
+  if (!eid || !from) return;
+  var text = String(msg.text || "").slice(0, kind === "ask" ? 60 : 120);
+  var vid = validVid(msg.vid) ? msg.vid : null;
+  var dur = Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0));
+  var to = String(msg.to || "").slice(0, 10);
+  var round = +msg.round || 0;
+  if (O.role === "host"){
+    if (hostSeenEids[eid]) return;
+    hostSeenEids[eid] = true;
+    var idx = -1;
+    O.host.players.forEach(function(p, i){ if (p.name === from) idx = i; });
+    if (idx < 0) return;
+    if (kind === "ask") applyAsk(idx, to, text, vid, dur, eid);
+    else if (kind === "answer") applyAnswer(idx, text, vid, dur, eid);
+    else if (kind === "speak") applySpeak(idx, text, vid, dur, eid);
+    else if (kind === "speakDone"){
+      if (O.host.phase === "speak" && O.host.order[O.host.speakPos] === idx) advanceSpeak();
+    }
+    return;
+  }
+  var entry = { eid: eid, kind: kind, from: from, to: to, text: text,
+                vid: vid, dur: dur, round: round, own: from === O.myName };
+  if (pendingEvts.some(function(x){ return x.eid === eid; })) return;
+  if (O.view && entryConfirmedIn(O.view, entry)) return;
+  if (pendingEvts.length > 50) return;
+  addPending(entry);
+}
+
 /* ---------- 房主端：权威状态 ---------- */
 function hostPlayerIdxById(id){
   var H = O.host;
@@ -2448,8 +2767,9 @@ function publishState(){
   if (!O || O.role !== "host") return;
   var H = O.host;
   var nameOf = function(i){ return H.players[i].name; };
+  H.seq = (H.seq || 0) + 1;
   var pub = {
-    t: "state", room: O.room, ts: Date.now(),
+    t: "state", room: O.room, ts: Date.now(), seq: H.seq,
     phase: H.phase, round: H.round, total: H.total, spyCount: H.spyCount,
     hostName: H.players[0].name, hostPub: O.keys ? O.keys.pub : null,
     players: H.players.map(function(p){
@@ -2460,12 +2780,17 @@ function publishState(){
     qa: H.qa.map(function(q){
       return { from: nameOf(q.from), to: nameOf(q.to), text: q.text, answer: q.answer,
                vid: q.vid || null, dur: q.dur || 0,
-               aVid: q.aVid || null, aDur: q.aDur || 0 };
+               aVid: q.aVid || null, aDur: q.aDur || 0,
+               eid: q.eid || null, aEid: q.aEid || null };
     }),
-    speeches: (H.speeches || []).map(function(sp){
-      return { from: nameOf(sp.from), round: sp.round, runoff: !!sp.runoff,
-               text: sp.text, vid: sp.vid || null, dur: sp.dur || 0 };
-    }),
+    /* 只带本轮发言瘦身状态包（结束公布时才带全部记录），减小 retained 包体积 */
+    speeches: (H.speeches || [])
+      .filter(function(sp){ return H.phase === "end" || sp.round === H.round; })
+      .map(function(sp){
+        return { from: nameOf(sp.from), round: sp.round, runoff: !!sp.runoff,
+                 text: sp.text, vid: sp.vid || null, dur: sp.dur || 0,
+                 eid: sp.eid || null };
+      }),
     tie: H.tie ? H.tie.map(nameOf) : null, tiePending: H.tiePending,
     candidates: H.candidates ? H.candidates.map(nameOf) : null,
     lastOut: H.lastOut >= 0 ? { name: nameOf(H.lastOut), spy: H.players[H.lastOut].spy } : null,
@@ -2555,15 +2880,18 @@ function handleUpMessage(payload){
   } else if (msg.t === "speak"){
     applySpeak(idx, String(msg.text || "").slice(0, 120),
                validVid(msg.vid) ? msg.vid : null,
-               Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
+               Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)),
+               typeof msg.eid === "string" ? msg.eid.slice(0, 32) : null);
   } else if (msg.t === "ask"){
     applyAsk(idx, msg.to, String(msg.text || "").slice(0, 60),
              validVid(msg.vid) ? msg.vid : null,
-             Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
+             Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)),
+             typeof msg.eid === "string" ? msg.eid.slice(0, 32) : null);
   } else if (msg.t === "answer"){
     applyAnswer(idx, String(msg.text || "").slice(0, 120),
                 validVid(msg.vid) ? msg.vid : null,
-                Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)));
+                Math.min(VOICE_MAX_SEC, Math.max(0, +msg.dur || 0)),
+                typeof msg.eid === "string" ? msg.eid.slice(0, 32) : null);
   } else if (msg.t === "vote"){
     if (msg.enc && O.keys){
       decryptWith(O.keys.priv, msg.enc).then(function(obj){
@@ -2589,14 +2917,16 @@ function applySpeakDone(idx){
   if (H.order[H.speakPos] !== idx && idx !== 0) return;
   advanceSpeak();
 }
-function applySpeak(idx, text, vid, dur){
+function applySpeak(idx, text, vid, dur, eid){
   var H = O.host;
   if (H.phase !== "speak") return;
+  if (eid && (H.speeches || []).some(function(sp){ return sp.eid === eid; })) return;
   if (H.order[H.speakPos] !== idx) return;
   if (!text.trim() && !vid) return;
   if (!H.speeches) H.speeches = [];
   H.speeches.push({ from: idx, round: H.round, runoff: H.runoff,
-                    text: text.trim(), vid: vid || null, dur: dur || 0 });
+                    text: text.trim(), vid: vid || null, dur: dur || 0,
+                    eid: eid || null });
   advanceSpeak();
 }
 function advanceSpeak(){
@@ -2615,9 +2945,10 @@ function advanceSpeak(){
   }
   publishState();
 }
-function applyAsk(idx, toName, text, vid, dur){
+function applyAsk(idx, toName, text, vid, dur, eid){
   var H = O.host;
   if (H.phase !== "ask") return;
+  if (eid && H.qa.some(function(q){ return q.eid === eid; })) return;
   var p = H.players[idx];
   if (!p.alive || p.asked) return;
   if (!text.trim() && !vid) return;
@@ -2626,17 +2957,20 @@ function applyAsk(idx, toName, text, vid, dur){
   if (to < 0 || to === idx || !H.players[to].alive) return;
   p.asked = true;
   H.qa.push({ from: idx, to: to, text: text.trim(), answer: "",
-              vid: vid || null, dur: dur || 0, aVid: null, aDur: 0 });
+              vid: vid || null, dur: dur || 0, aVid: null, aDur: 0,
+              eid: eid || null, aEid: null });
   publishState();
 }
-function applyAnswer(idx, text, vid, dur){
+function applyAnswer(idx, text, vid, dur, eid){
   var H = O.host;
   if (!text.trim() && !vid) return;
+  if (eid && H.qa.some(function(q){ return q.aEid === eid; })) return;
   for (var i = 0; i < H.qa.length; i++){
     if (H.qa[i].to === idx && !H.qa[i].answer && !H.qa[i].aVid){
       H.qa[i].answer = text.trim();
       H.qa[i].aVid = vid || null;
       H.qa[i].aDur = dur || 0;
+      H.qa[i].aEid = eid || null;
       publishState();
       return;
     }
@@ -2752,6 +3086,13 @@ function nextOnlineRound(){
 }
 
 /* ---------- 联机界面渲染 ---------- */
+/* 网络恢复或切回前台时立刻重连，不等退避计时器，缩短弱网恢复时间 */
+window.addEventListener("online", function(){
+  if (O && O.mqtt) O.mqtt.reconnectNow();
+});
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden && O && O.mqtt) O.mqtt.reconnectNow();
+});
 function renderConnPill(){
   var pill = $("on-conn-pill");
   if (!pill || !O) return;
@@ -2830,6 +3171,7 @@ function renderOnline(){
   else if (v.phase === "closed") renderOnClosed(ph, v);
 
   bindVoiceUI(ph);
+  bindRetryButtons(ph);
   voiceOrphanCheck(ph);
   Object.keys(saved).forEach(function(id){
     var el = $(id);
@@ -2985,9 +3327,15 @@ function renderOnSpeak(ph, v){
     }
     sendVoiceComposer("speak", function(vid, dur){
       O.wordShown = false;
-      if (isHost) applySpeak(0, text, vid, dur);
-      else sendUp({ t: "speak", text: text, vid: vid, dur: dur });
-      toast("发言已发送");
+      var eid = newEid();
+      dispatchAction(
+        { eid: eid, kind: "speak", from: O.myName, text: text,
+          vid: vid, dur: dur, round: v.round, own: true },
+        { t: "speak", eid: eid, from: O.myName, text: text,
+          vid: vid, dur: dur, round: v.round },
+        { t: "speak", eid: eid, text: text, vid: vid, dur: dur },
+        function(){ applySpeak(0, text, vid, dur, eid); });
+      toast(O.connected ? "发言已发送" : "网络不稳，发言已排队，重连后自动发送");
     });
   };
   var done = $("on-speak-done");
@@ -2998,10 +3346,18 @@ function renderOnSpeak(ph, v){
     }
     delete VoiceUI.draft.speak;
     O.wordShown = false;
-    if (isHost) applySpeakDone(0); else sendUp({ t: "speakDone" });
+    var eid = newEid();
+    dispatchAction(
+      { eid: eid, kind: "speakDone", from: O.myName, round: v.round, own: true },
+      { t: "speakDone", eid: eid, from: O.myName, round: v.round },
+      { t: "speakDone", eid: eid },
+      function(){ applySpeakDone(0); });
   };
   var skip = $("on-speak-skip");
-  if (skip) skip.onclick = function(){ advanceSpeak(); };
+  if (skip) skip.onclick = function(){
+    publishEvt({ t: "speakDone", eid: newEid(), from: cur, round: v.round });
+    advanceSpeak();
+  };
   var peek = $("on-peek");
   if (peek) peek.onclick = function(){ O.wordShown = !O.wordShown; renderOnline(); };
 }
@@ -3020,10 +3376,12 @@ function qaListHtml(v, withAnswerBox){
   return v.qa.map(function(q, i){
     var html = '<div class="qa-item"><b>' + esc(q.from) + "</b> @ <b>" + esc(q.to) + "</b>" +
       (q.text ? "：" + esc(q.text) : "") +
+      sendTagHtml(q.pending, q.own, q.sendState, q.eid) +
       (q.vid ? voiceBarHtml(q.vid, q.dur) : "");
     if (q.answer || q.aVid){
       html += '<div class="ans">↳ ' + esc(q.to) + " 回答" +
-        (q.answer ? "：" + esc(q.answer) : "") + "</div>" +
+        (q.answer ? "：" + esc(q.answer) : "") +
+        sendTagHtml(q.aPending, q.aOwn, q.aSendState, q.aEid) + "</div>" +
         (q.aVid ? voiceBarHtml(q.aVid, q.aDur) : "");
     } else if (withAnswerBox && q.to === O.myName){
       html += '<div class="field"><input type="text" id="ans-' + i +
@@ -3048,9 +3406,16 @@ function bindAnswerBoxes(ph){
         return;
       }
       sendVoiceComposer(ctx, function(vid, dur){
-        if (O.role === "host") applyAnswer(0, text, vid, dur);
-        else sendUp({ t: "answer", text: text, vid: vid, dur: dur });
-        toast("回答已发送");
+        var eid = newEid();
+        var round = O.view ? O.view.round : 0;
+        dispatchAction(
+          { eid: eid, kind: "answer", from: O.myName, text: text,
+            vid: vid, dur: dur, round: round, own: true },
+          { t: "answer", eid: eid, from: O.myName, text: text,
+            vid: vid, dur: dur, round: round },
+          { t: "answer", eid: eid, text: text, vid: vid, dur: dur },
+          function(){ applyAnswer(0, text, vid, dur, eid); });
+        toast(O.connected ? "回答已发送" : "网络不稳，回答已排队，重连后自动发送");
       });
     };
   });
@@ -3095,9 +3460,15 @@ function renderOnAsk(ph, v){
       return;
     }
     sendVoiceComposer("ask", function(vid, dur){
-      if (isHost) applyAsk(0, to, text, vid, dur);
-      else sendUp({ t: "ask", to: to, text: text, vid: vid, dur: dur });
-      toast("提问已发送");
+      var eid = newEid();
+      dispatchAction(
+        { eid: eid, kind: "ask", from: O.myName, to: to, text: text,
+          vid: vid, dur: dur, round: v.round, own: true },
+        { t: "ask", eid: eid, from: O.myName, to: to, text: text,
+          vid: vid, dur: dur, round: v.round },
+        { t: "ask", eid: eid, to: to, text: text, vid: vid, dur: dur },
+        function(){ applyAsk(0, to, text, vid, dur, eid); });
+      toast(O.connected ? "提问已发送" : "网络不稳，提问已排队，重连后自动发送");
     });
   };
   if (isHost){
