@@ -153,6 +153,15 @@ details.rules ul{padding-left:20px;margin:8px 0}
 .center-claim{font-size:19px;font-weight:900;text-shadow:0 2px 4px rgba(0,0,0,.35);line-height:1.4}
 .center-sub{font-size:13px;color:#d8ead2;line-height:1.5}
 .dir-arrow{font-size:22px;color:var(--gold2);font-weight:900}
+.unused-pile{position:absolute;left:calc(50% + 68px);top:50%;transform:translate(-50%,-50%);
+  width:54px;text-align:center;z-index:2;pointer-events:none}
+.unused-stack{position:relative;height:58px;width:42px;margin:0 auto}
+.unused-stack .pcard{position:absolute;left:2px;top:2px;width:38px;height:54px;border-radius:6px;border-width:2px}
+.unused-stack .pcard:nth-child(1){transform:rotate(-7deg)}
+.unused-stack .pcard:nth-child(2){transform:rotate(2deg) translate(2px,-1px)}
+.unused-stack .pcard:nth-child(3){transform:rotate(8deg) translate(4px,1px)}
+.unused-label{display:inline-block;margin-top:4px;background:rgba(0,0,0,.45);color:#e9f2df;
+  border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:700;white-space:nowrap}
 .seat{
   position:absolute;transform:translate(-50%,-50%);width:86px;text-align:center;z-index:3;color:#fff;
 }
@@ -289,7 +298,7 @@ details.rules ul{padding-left:20px;margin:8px 0}
         <div class="pcard back"></div><div class="pcard back"></div>
       </div>
       <div class="claim-bubble">「我出 <b>两个 3</b>！」——是真是假，你敢揭吗？</div>
-      <div class="meta">2–16 人联机 · 不用下载注册登录 · 大小王是万能牌</div>
+      <div class="meta">2–16 人联机 · 统一两副牌 · 不用下载注册登录 · 大小王是万能牌</div>
     </section>
 
     <div id="net-box" class="net-box" hidden></div>
@@ -303,7 +312,7 @@ details.rules ul{padding-left:20px;margin:8px 0}
     <div class="mode-grid">
       <section class="card">
         <h2>创建房间</h2>
-        <p class="hint">你当房主，拿到 6 位房间号发到群里，朋友输号入座。2 人就能开局，最多 16 人。</p>
+        <p class="hint">你当房主，拿到 6 位房间号发到群里，朋友输号入座。2 人就能开局，最多 16 人，统一用两副牌。</p>
         <button type="button" class="btn gold block" id="create-btn">创建房间</button>
       </section>
       <section class="card">
@@ -327,9 +336,9 @@ details.rules ul{padding-left:20px;margin:8px 0}
       <details class="rules">
         <summary>玩法说明</summary>
         <ul>
-          <li><b>人数与牌副：</b>2 人起，联机最多 16 人。4 人及以下用 1 副牌，每多 4 人加 1 副（5–8 人 2 副，以此类推），含大小王，平均发牌。</li>
+          <li><b>人数与牌副：</b>2 人起，联机最多 16 人（人越多每人手牌越少，16 人时每人约 6–7 张）。统一用两副牌，含大小王共 108 张：3 人及以下时，两副牌洗匀后随机分成两部分（各 54 张），随机选一部分作为本局牌随机分发，剩下的 54 张留在牌桌上不动、不参与游戏；4 人及以上时，108 张直接洗匀随机分配，不分两部分。</li>
           <li><b>座位与方向：</b>开局随机排座位顺序，随机顺时针或逆时针轮转。</li>
-          <li><b>定先手：</b>每人掷两个骰子，总点数最大的人先出牌；平局的人重掷。</li>
+          <li><b>定先手：</b>每人掷两个骰子，总点数最大的人先出牌；平局的人重掷。定完先手后骰子隐藏，不再占牌桌。</li>
           <li><b>领出：</b>领出者任意选牌面朝下打出，并宣称「N 个 X」（比如两个 3）。实际出的牌所有人都看不见。</li>
           <li><b>跟 / 跳 / 揭：</b>轮到你时三选一——跟牌、跳过、或揭牌质疑上一手。跟牌时张数任意，但宣称的点数必须和上家喊的一样：比如上家喊「两个二」，你跟牌可以宣称「一个二」，也可以宣称「三个二」，实际打出的牌面朝下不可见，可以唬。</li>
           <li><b>揭牌判定：</b>翻开上一手实际的牌，大小王是万能牌，算作宣称的点数。比如上家宣称「三个二」，揭开确实是三个二（大小王算二），质疑的下家把牌堆所有牌全拿走；揭开不是三个二，上家把牌堆所有牌全拿走。拿牌者的下家重新领出任意点数。</li>
@@ -890,7 +899,8 @@ function newHostState(hostId, hostName, hostPub){
     phase: "lobby", round: 0, seq: 0, lastEid: null, ackedEids: [], chatSeen: {},
     players: [{ id: hostId, name: hostName, pub: hostPub || null, isHost: true,
       connected: true, hand: [], rank: null, waiting: false, isAI: false }],
-    order: [], direction: 1, decks: 1,
+    order: [], direction: 1, decks: 2, unusedCount: 0, inPlayCount: 0,
+    firstId: null, firstLeadPending: false,
     dice: {}, diceCandidates: [], diceRound: 0,
     turnId: null, claimRank: null, pile: [], pileCount: 0,
     lastPlay: null, passers: [], reveal: null, rankings: [],
@@ -941,21 +951,39 @@ function startRound(H){
   var ids = seated.map(function(p){ return p.id; });
   H.order = shuffle(ids);
   H.direction = Math.random() < 0.5 ? 1 : -1;
-  H.decks = Math.ceil(ids.length / 4);
+  H.decks = 2; /* 统一两副牌（含大小王 108 张），不再按人数加牌 */
   H.round++;
   H.phase = "dice";
   H.dice = {}; H.diceCandidates = ids.slice(); H.diceRound = 1;
+  H.firstId = null; H.firstLeadPending = false;
   H.turnId = null; H.claimRank = null; H.pile = []; H.pileCount = 0;
   H.lastPlay = null; H.passers = []; H.reveal = null; H.rankings = [];
-  var deck = buildDeck(H.decks);
+  var allCards = buildDeck(2);
+  var deck;
+  if (ids.length <= 3){
+    /* 两副牌洗匀后随机分成两部分（各 54 张），随机选一部分发牌，
+       另一部分留在牌桌上显示不动，不参与本局 */
+    var half = allCards.length / 2;
+    var parts = [allCards.slice(0, half), allCards.slice(half)];
+    var chosen = Math.random() < 0.5 ? 0 : 1;
+    deck = parts[chosen];
+    H.unusedCount = parts[1 - chosen].length;
+  } else {
+    deck = allCards;
+    H.unusedCount = 0;
+  }
+  H.inPlayCount = deck.length;
   var pos = {};
   H.order.forEach(function(id){ pos[id] = playerById(H, id); });
   deck.forEach(function(card, i){
     pos[H.order[i % H.order.length]].hand.push(card);
   });
   H.players.forEach(function(p){ p.hand = sortHand(p.hand); });
-  logLine(H, "第 " + H.round + " 轮开始：" + ids.length + " 人，用 " + H.decks +
-    " 副牌，" + (H.direction === 1 ? "顺时针" : "逆时针") + "轮转。每人掷两个骰子定先手。");
+  logLine(H, "第 " + H.round + " 轮开始：" + ids.length + " 人，统一两副牌（108 张），" +
+    (H.unusedCount
+      ? "洗匀后随机分成两部分，随机取其中 54 张发牌，剩下 54 张留在牌桌上不动。"
+      : "108 张全部洗匀随机分配。") +
+    (H.direction === 1 ? "顺时针" : "逆时针") + "轮转。每人掷两个骰子定先手。");
 }
 function rollDiceFor(H, id){
   if (H.phase !== "dice") return false;
@@ -976,7 +1004,12 @@ function rollDiceFor(H, id){
   if (winners.length === 1){
     H.phase = "play";
     H.turnId = winners[0];
+    H.firstId = winners[0];
+    H.firstLeadPending = true;
     logLine(H, playerById(H, winners[0]).name + " 点数最大（" + best + " 点），先领出任意点数。");
+    /* 定完先手就把骰子隐藏掉，不再占牌桌（结果已记在对局记录里） */
+    H.dice = {};
+    H.diceCandidates = [];
   } else {
     H.diceCandidates = winners;
     H.dice = {};
@@ -1028,6 +1061,7 @@ function applyPlay(H, id, cardUids, claimRank){
     if (!found) return "手牌已变化，请重新选牌";
     cards.push(found);
   }
+  H.firstLeadPending = false;
   /* 跟牌即放弃质疑：上一手若已出完，确认其胜出 */
   var finished = confirmFinishIfPending(H);
   p.hand = p.hand.filter(function(c){ return !seen[c.uid]; });
@@ -1140,6 +1174,7 @@ function hostSkipCurrent(H){
     applyPass(H, H.turnId);
   } else {
     logLine(H, "房主跳过领出者 " + p.name + "，由下家领出。");
+    H.firstLeadPending = false;
     H.turnId = nextActiveAfter(H, H.turnId);
   }
   return true;
@@ -1149,6 +1184,8 @@ function publicView(H, room){
     t: "state", room: room, seq: H.seq, ts: Date.now(), lastEid: H.lastEid,
     ackedEids: (H.ackedEids || []).slice(-30),
     phase: H.phase, round: H.round, direction: H.direction, decks: H.decks,
+    unusedCount: H.unusedCount || 0, inPlayCount: H.inPlayCount || 0,
+    firstId: H.firstId || null, firstLeadPending: !!H.firstLeadPending,
     order: H.order.slice(),
     players: H.players.map(function(p){
       return { id: p.id, name: p.name, isHost: !!p.isHost, connected: !!p.connected,
@@ -1772,7 +1809,8 @@ function handleDownMessage(payload){
     if (!acked && st.seq && st.seq > O.pending.startSeq){
       var kind = O.pending.action.kind;
       if (kind === "play" && st.lastPlay && st.lastPlay.playerId === O.myId) acked = true;
-      else if (kind === "roll" && st.dice && st.dice[O.myId]) acked = true;
+      else if (kind === "roll" && ((st.dice && st.dice[O.myId]) ||
+               st.phase !== "dice")) acked = true;
       else if ((kind === "pass" || kind === "challenge") &&
                st.turnId !== O.myId && st.phase !== "dice") acked = true;
     }
@@ -2162,6 +2200,7 @@ function hostBackToLobby(){
   H.phase = "lobby"; H.order = []; H.turnId = null; H.claimRank = null;
   H.pile = []; H.pileCount = 0; H.lastPlay = null; H.passers = [];
   H.reveal = null; H.rankings = []; H.dice = {}; H.diceCandidates = [];
+  H.unusedCount = 0; H.inPlayCount = 0; H.firstId = null; H.firstLeadPending = false;
   H.players = H.players.filter(function(p){ return p.connected || p.isAI || p.isHost; });
   H.players.forEach(function(p){
     p.hand = []; p.rank = null; p.waiting = !(p.connected || p.isAI);
@@ -2230,7 +2269,9 @@ function statusText(view){
   if (view.phase === "lobby"){
     var n = view.players.filter(function(p){ return !p.waiting; }).length;
     return "<b>大厅等待中</b> · 已入座 " + n + " 人（2–" + MAX_PLAYERS +
-      " 人），开局用 " + Math.ceil(Math.max(n, 1) / 4) + " 副牌。";
+      " 人），统一两副牌（108 张）" +
+      (n <= 3 ? "，3 人及以下随机取一半 54 张发牌、另一半留桌不用。"
+              : "，4 人及以上 108 张全部发牌。");
   }
   if (view.phase === "dice"){
     var waitingNames = view.diceCandidates.filter(function(cid){ return !view.dice[cid]; })
@@ -2250,7 +2291,10 @@ function statusText(view){
     ? "当前宣称「" + view.lastPlay.count + " 个 " + view.claimRank + "」（" +
       esc(nameOf(view, view.lastPlay.playerId)) + " 出的），牌堆共 " + view.pileCount + " 张。"
     : "牌堆为空，领出者任意宣称点数。";
-  return (mine ? "<b>轮到你了！</b>" : "<b>轮到 " + esc(turnName) + "</b> · ") + claim;
+  var firstNote = (view.firstLeadPending && view.firstId)
+    ? "掷骰定先手：" + esc(nameOf(view, view.firstId)) + " 先领出 · " : "";
+  return firstNote +
+    (mine ? "<b>轮到你了！</b>" : "<b>轮到 " + esc(turnName) + "</b> · ") + claim;
 }
 function renderTable(view){
   var table = $("table");
@@ -2290,6 +2334,14 @@ function renderTable(view){
       (view.direction === 1 ? "↻ 顺时针" : "↺ 逆时针") + "</div>";
   }
   html += "</div>";
+  /* 3 人及以下：另一半牌留在牌桌上不动，不参与本局 */
+  if (view.unusedCount > 0 && view.phase !== "lobby" && view.phase !== "closed"){
+    html += '<div class="unused-pile" aria-label="未用牌 ' + view.unusedCount +
+      ' 张，留在牌桌上不参与本局"><div class="unused-stack">' +
+      '<div class="pcard back"></div><div class="pcard back"></div>' +
+      '<div class="pcard back"></div></div>' +
+      '<span class="unused-label">未用牌 ' + view.unusedCount + " 张</span></div>";
+  }
   /* 座位 */
   seatIds.forEach(function(id, i){
     var p = viewPlayer(view, id);
@@ -2333,7 +2385,7 @@ function renderTable(view){
     if (view.phase !== "lobby" && !p.waiting){
       html += '<span class="scount">' + (p.rank != null ? "已胜出" : p.count + " 张牌") + "</span>";
     }
-    if (view.dice && view.dice[id]){
+    if (view.phase === "dice" && view.dice && view.dice[id]){
       html += '<div class="dice-mini">' + dieHTML(view.dice[id][0]) +
         dieHTML(view.dice[id][1]) + "</div>";
     }
@@ -2434,9 +2486,12 @@ function renderPanel(view){
       return '<span class="pill">' + esc(p.name) + (p.isHost ? "（房主）" : "") +
         (p.id === O.myId ? "（你）" : "") + (!p.connected && !p.isAI ? " · 掉线" : "") + "</span>";
     }).join("") + "</div>";
-    html += '<p class="hint">已入座 ' + seated.length + " 人，开局用 " +
-      Math.ceil(Math.max(seated.length, 1) / 4) +
-      " 副牌（4 人及以下 1 副，每多 4 人加 1 副）。开局随机座位顺序与顺/逆时针，再掷骰定先手。</p>";
+    html += '<p class="hint">已入座 ' + seated.length +
+      " 人，统一两副牌（含大小王 108 张）：" +
+      (seated.length <= 3
+        ? "3 人及以下时洗匀后随机分成两部分，随机取一半 54 张发牌，剩下 54 张留在牌桌上不动。"
+        : "4 人及以上时 108 张全部洗匀随机分配。") +
+      "开局随机座位顺序与顺/逆时针，再掷骰定先手，定完先手骰子隐藏。</p>";
     if (O.mode === "host" || O.mode === "ai"){
       html += '<button type="button" class="btn gold block" id="start-btn"' +
         (seated.length < 2 ? " disabled" : "") + ">" +
