@@ -87,8 +87,9 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .topbar{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .topbar .title{font-size:20px;font-weight:700;letter-spacing:3px;flex:1;text-align:center}
 .chip{background:var(--soft);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
-.players{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:stretch;margin-bottom:10px}
-.pcard{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:8px 10px;display:flex;gap:8px;align-items:center;min-width:0}
+.players{display:grid;grid-template-columns:1fr 66px 1fr;gap:8px;align-items:stretch;margin-bottom:10px}
+.pcard{background:var(--card);border:2px solid var(--line);border-radius:14px;padding:8px 10px;display:flex;gap:8px;align-items:center;min-width:0;min-height:82px}
+.pcard>div:last-child{min-width:0;flex:1}
 .pcard.turn{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,151,63,.3)}
 .pcard .ava{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
   color:#fff;font-weight:700;font-size:16px;position:relative}
@@ -96,10 +97,11 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .pcard .ava .dot.off{background:#b0a58c}
 .pcard .nm{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pcard .meta{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pcard .cap{font-size:15px;line-height:1.2;word-break:break-all}
-.vs{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--muted);min-width:52px}
+.pcard .cap{font-size:15px;line-height:1.15;word-break:break-all;height:35px;overflow:hidden}
+.vs{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--muted);width:66px;overflow:hidden}
+.vs span{white-space:nowrap}
 .vs .score{font-size:17px;font-weight:800;color:var(--ink)}
-.status{text-align:center;font-size:15.5px;font-weight:600;margin:2px 0 10px;min-height:24px}
+.status{text-align:center;font-size:15.5px;font-weight:600;margin:2px 0 10px;min-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .status .warn{color:var(--red)}
 .boardbox{max-width:560px;margin:0 auto}
 .board{position:relative;width:100%;border-radius:14px;box-shadow:var(--shadow);overflow:hidden;touch-action:manipulation}
@@ -121,16 +123,16 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .xq.black{border:2.5px solid #222;color:#222}
 .xq .inner{border:1.5px solid currentColor;border-radius:50%;width:82%;height:82%;display:flex;align-items:center;justify-content:center}
 .gridboard{display:grid;width:100%}
-.sq{position:relative;display:flex;align-items:center;justify-content:center;padding:0;min-height:0}
+.sq{position:relative;display:flex;align-items:center;justify-content:center;padding:0;min-height:0;min-width:0;aspect-ratio:1;overflow:hidden;line-height:1}
 .sq.light{background:#ecd9b0}.sq.dark{background:#b07d45}
 .sq.sel{box-shadow:inset 0 0 0 4px var(--gold)}
 .sq.lastmove::before{content:"";position:absolute;inset:0;background:rgba(201,151,63,.45)}
-.sq .hint{width:26%;height:26%;border-radius:50%;background:rgba(20,83,45,.5);position:relative;z-index:2;pointer-events:none}
+.sq .hint{width:26%;height:26%;border-radius:50%;background:rgba(20,83,45,.5);position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;pointer-events:none}
 .sq .hint.cap{width:88%;height:88%;background:none;border:4px solid rgba(179,55,42,.85);border-radius:50%}
 .cp{position:relative;z-index:1;line-height:1;pointer-events:none}
 .cp.white{color:#fffaf0;text-shadow:0 2px 3px rgba(0,0,0,.7),0 0 3px #000}
 .cp.black{color:#161616;text-shadow:0 1px 2px rgba(255,255,255,.4)}
-.tttcell{background:linear-gradient(145deg,#eec27c,#e2b15e);border:2px solid #9a6a2c;font-weight:800;color:#5a370f;padding:0}
+.tttcell{background:linear-gradient(145deg,#eec27c,#e2b15e);border:2px solid #9a6a2c;font-weight:800;color:#5a370f;padding:0;display:flex;align-items:center;justify-content:center;aspect-ratio:1;min-height:0;min-width:0;overflow:hidden;line-height:1}
 .tttcell .o{color:var(--red)}
 .controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:14px auto 4px;max-width:560px}
 .controls button{padding:10px 16px;border-radius:999px;background:var(--card);border:1.5px solid var(--line);
@@ -734,6 +736,7 @@ function aiSearch(st,diff){
 let S=null;                 /* 当前对局会话 */
 let sel=null;               /* 选中的棋子 [x,y] */
 let aiThinking=false;
+let _pcardSig={},_statusSig=null,_chatSig=null,_boardSig=null;
 let setupGame="gomoku";
 const XQ_CHAR={R:["車","车"],N:["馬","马"],B:["相","象"],A:["仕","士"],K:["帥","將"],C:["炮","炮"],P:["兵","卒"]};
 const CH_GLYPH={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
@@ -780,18 +783,24 @@ function capturedText(side){
 }
 function renderPlayers(){
   if(!S)return;
-  for(const side of[0,1]){
-    const nick=S.players[side],el=$("pcard-"+side);
-    const online=S.mode==="single"?true:(nick===S.myNick?Net.anyConnected():Net.isOnline(nick));
-    el.className="pcard"+(S.started&&!S.gs.over&&S.gs.turn===side?" turn":"");
-    el.innerHTML=nick?`${avaHTML(nick,S.mode==="online"?online:null)}
-      <div style="min-width:0"><div class="nm">${esc(nick)}${nick===S.myNick&&S.mode!=="single"?"（我）":nick===S.myNick?"（我）":""}</div>
+  /* 固定座位:左侧永远是对方,右侧永远是自己,交换先手也不换位置 */
+  const slots=[["pcard-1",1-S.mySide],["pcard-0",S.mySide]];
+  for(const[elId,side]of slots){
+    const nick=S.players[side],el=$(elId);
+    const online=S.mode==="single"?true:(side===S.mySide?Net.selfOnline():Net.isOnline(nick));
+    const turn=S.started&&!S.gs.over&&S.gs.turn===side;
+    const html=nick?`${avaHTML(nick,S.mode==="online"?online:null)}
+      <div style="min-width:0"><div class="nm">${esc(nick)}${side===S.mySide?"（我）":""}</div>
       <div class="meta">${sideLabel(side)}${S.mode==="online"?(online?" · 在线":" · 暂时离线"):""}</div>
       <div class="cap">${esc(capturedText(side))}</div></div>`
-      :`${avaHTML("?",null)}<div><div class="nm">等待加入…</div><div class="meta">${sideLabel(side)}</div></div>`;
+      :`${avaHTML("?",null)}<div><div class="nm">等待加入…</div><div class="meta">${sideLabel(side)}</div><div class="cap"></div></div>`;
+    const sig=(turn?"T":"")+html;
+    if(_pcardSig[elId]!==sig){_pcardSig[elId]=sig;
+      el.className="pcard"+(turn?" turn":"");el.innerHTML=html;}
   }
-  const s0=S.score[S.players[0]]||0,s1=S.score[S.players[1]]||0;
-  $("score-txt").textContent=s0+" : "+s1+(S.draws?"（和"+S.draws+"）":"");
+  const sL=S.score[S.players[1-S.mySide]]||0,sR=S.score[S.players[S.mySide]]||0;
+  const score=sL+" : "+sR+(S.draws?"（和"+S.draws+"）":"");
+  if(_pcardSig.score!==score){_pcardSig.score=score;$("score-txt").textContent=score;}
 }
 function resultText(){
   const o=S.gs.over;if(!o)return"";
@@ -803,29 +812,34 @@ function renderStatus(){
   if(!S)return;const el=$("status-txt"),gs=S.gs;
   $("waiting-box").classList.toggle("hidden",!(S.mode==="online"&&S.isHost&&!S.started));
   if(S.mode==="online"&&S.isHost&&!S.started)$("waiting-code").textContent=S.room;
-  if(gs.over){el.innerHTML="🏆 "+esc(resultText());return;}
-  if(S.mode==="online"&&!S.started){
-    el.textContent=S.isHost?"等待朋友加入，入座后自动开局…":"正在连接房间，等待房主同步棋局…";return;}
-  if(aiThinking){el.textContent="电脑思考中…";return;}
-  const turnNick=S.players[gs.turn]||sideLabel(gs.turn);
-  let t=isMyTurn()?"轮到你了":`轮到 ${turnNick}（${sideLabel(gs.turn)}）`;
-  if(gs.check)t+=`　<span class="warn">将军！</span>`;
-  if(S.game==="go"&&gs.extra.passes===1)t+="　对方已停一手";
-  if(S.mode==="online"&&!Net.anyConnected())t+="　<span class=\"warn\">网络重连中…</span>";
-  el.innerHTML=t;
+  let html;
+  if(gs.over)html="🏆 "+esc(resultText());
+  else if(S.mode==="online"&&!S.started)
+    html=S.isHost?"等待朋友加入，入座后自动开局…":"正在连接房间，等待房主同步棋局…";
+  else if(aiThinking)html="电脑思考中…";
+  else{
+    const turnNick=S.players[gs.turn]||sideLabel(gs.turn);
+    html=isMyTurn()?"轮到你了":`轮到 ${esc(turnNick)}（${sideLabel(gs.turn)}）`;
+    if(gs.check)html+=`　<span class="warn">将军！</span>`;
+    if(S.game==="go"&&gs.extra.passes===1)html+="　对方已停一手";
+    if(S.mode==="online"&&!Net.selfOnline())html+="　<span class=\"warn\">网络重连中…</span>";
+  }
+  if(_statusSig!==html){_statusSig=html;el.innerHTML=html;}
 }
 function legalTargetsFrom(x,y){
   return legalMoves(S.gs,S.mySide).filter(m=>m.from&&m.from[0]===x&&m.from[1]===y);
 }
 function renderBoard(){
   if(!S)return;const gs=S.gs,box=$("board"),flip=flipBoard();
+  const sig=JSON.stringify([S.game,S.mySide,S.started,sel,gs.turn,gs.over,gs.last,gs.b]);
+  if(_boardSig===sig&&box.firstChild)return;
+  _boardSig=sig;
   const hints=new Map();
   if(sel&&isMyTurn())for(const m of legalTargetsFrom(sel[0],sel[1]))
     hints.set(m.to[0]+","+m.to[1],!!gs.b[m.to[1]][m.to[0]]||!!m.ep);
   const last=gs.last;
   if(S.game==="chess"||S.game==="ttt"){
-    const cell=S.game==="ttt"?"min(27vw,170px)":"auto";
-    let html=`<div class="board"><div class="gridboard" style="grid-template-columns:repeat(${gs.w},1fr);aspect-ratio:${gs.w}/${gs.h}">`;
+    let html=`<div class="board"><div class="gridboard" style="grid-template-columns:repeat(${gs.w},1fr);grid-template-rows:repeat(${gs.h},1fr);aspect-ratio:${gs.w}/${gs.h}">`;
     for(let dy=0;dy<gs.h;dy++)for(let dx=0;dx<gs.w;dx++){
       const x=flip?gs.w-1-dx:dx,y=flip?gs.h-1-dy:dy;
       const isSel=sel&&sel[0]===x&&sel[1]===y;
@@ -833,7 +847,7 @@ function renderBoard(){
       const hint=hints.get(x+","+y);
       if(S.game==="ttt"){
         const v=gs.b[y][x];
-        html+=`<button class="tttcell" data-x="${x}" data-y="${y}" style="font-size:min(17vw,92px)">${v===1?"✕":v===2?'<span class="o">○</span>':""}</button>`;
+        html+=`<button class="tttcell" data-x="${x}" data-y="${y}" style="font-size:min(15vw,84px)">${v===1?"✕":v===2?'<span class="o">○</span>':""}</button>`;
       }else{
         const p=gs.b[y][x];
         html+=`<button class="sq ${(x+y)%2===0?"light":"dark"}${isSel?" sel":""}${isLast?" lastmove":""}" data-x="${x}" data-y="${y}">`+
@@ -1044,7 +1058,7 @@ function showResult(){
   if(S._resultKey===key)return;S._resultKey=key;
   const mine=o.winner===S.mySide;
   showModal({title:o.winner===-1?"🤝 和棋":mine?"🎉 你赢了":"本局结束",
-    body:esc(resultText())+`<br>战绩 ${S.score[S.players[0]]||0} : ${S.score[S.players[1]]||0}`+
+    body:esc(resultText())+`<br>战绩 ${esc(S.players[1-S.mySide]||"对方")} ${S.score[S.players[1-S.mySide]]||0} : ${S.score[S.players[S.mySide]]||0} ${esc(S.myNick)}`+
       (S.draws?`（和 ${S.draws}）`:""),
     buttons:[{label:"返回大厅",cls:"no",fn:leaveToLobby},
              {label:"再来一局",cls:"ok",fn:()=>requestAction("rematch")}]});
@@ -1070,6 +1084,9 @@ function sysMsg(text){
 }
 function renderChat(){
   if(!S)return;const box=$("msgs");
+  const sig=S.myNick+"|"+S.chat.length+"|"+(S.chat.length?S.chat[S.chat.length-1].id:"");
+  if(_chatSig===sig&&box.firstChild)return;
+  _chatSig=sig;
   box.innerHTML=S.chat.map(m=>{
     if(m.sys)return `<div class="sysmsg">${esc(m.text)}</div>`;
     const me=m.nick===S.myNick;
@@ -1095,8 +1112,13 @@ const Net={
   clients:[],seen:new Set(),lastSeen:{},pending:null,pendingRequest:null,
   processedIntents:new Set(),timers:[],cid:uid(),topic:null,gotState:false,
   anyConnected(){return this.clients.some(c=>c&&c.connected);},
+  lastConnAt:0,
+  selfOnline(){ /* 短暂断线不立刻翻状态,持续 9 秒无连接才算离线 */
+    if(this.anyConnected()){this.lastConnAt=Date.now();return true;}
+    return Date.now()-this.lastConnAt<9000;},
   isOnline(nick){if(!nick)return false;
-    return Date.now()-(this.lastSeen[nick]||0)<14000;},
+    /* 心跳 4 秒一次;连续约 22 秒收不到才标离线,避免来回跳 */
+    return Date.now()-(this.lastSeen[nick]||0)<22000;},
   publish(msg){
     if(!this.topic)return;
     msg.id=msg.id||uid();msg.cid=this.cid;msg.nick=S?S.myNick:"";
@@ -1110,7 +1132,7 @@ const Net={
   },
   connect(room){
     this.disconnect();this.topic="winter-qi-lei/"+room;this.gotState=false;
-    this.seen.clear();this.lastSeen={};this.processedIntents.clear();
+    this.seen.clear();this.lastSeen={};this.processedIntents.clear();this.lastConnAt=Date.now();
     if(typeof mqtt==="undefined"){toast("联机组件加载失败，检查网络后重试");return;}
     [0,1].forEach(i=>{
       const client=mqtt.connect(BROKERS[i],{
@@ -1131,7 +1153,7 @@ const Net={
         let msg;try{msg=JSON.parse(payload.toString());}catch(e){return;}
         this.onMessage(msg);
       });
-      client.on("close",()=>{renderStatus();});
+      client.on("close",()=>{renderStatus();renderPlayers();});
       client.on("error",()=>{});
     });
     /* 心跳保活 + 在线判定 */
@@ -1178,7 +1200,8 @@ const Net={
           sysMsg(msg.nick+" 加入对局，开始！你执"+sideLabel(0)+"先行。");
           toast(msg.nick+" 已入座，开局！");
         }else{this.publish({type:"full",to:msg.cid});return;}
-        S.seq++;this.broadcastState();renderAll();return;
+        if(idx<0)S.seq++;
+        this.broadcastState();renderAll();return;
       }
       if(msg.type==="move"){
         if(this.processedIntents.has(msg.intentId))return;
@@ -1239,6 +1262,14 @@ const Net={
     }
   },
   adoptState(msg){
+    if(this.gotState&&typeof msg.seq==="number"&&msg.seq<=S.seq){
+      /* 双通道乱序/房主定期广播的同一状态:不重渲染,只补齐可能漏掉的聊天 */
+      if(Array.isArray(msg.chat)){
+        const have=new Set(S.chat.map(c=>c.id));
+        const missing=msg.chat.filter(c=>!have.has(c.id));
+        if(missing.length){S.chat=S.chat.concat(missing).slice(-80);renderChat();}}
+      return;
+    }
     const wasStarted=S.started,wasOver=S.gs&&S.gs.over;
     this.gotState=true;
     S.game=msg.game;S.size=msg.size||13;S.gs=msg.gs;S.players=msg.players;
@@ -1271,6 +1302,7 @@ function startOnline(isHost,room){
 }
 function leaveToLobby(){
   Net.disconnect();closeModal();aiThinking=false;S=null;sel=null;
+  _pcardSig={};_statusSig=null;_chatSig=null;_boardSig=null;
   showView("home");
 }
 /* 切后台 / 锁屏 / 网络切换后恢复 */
@@ -1337,7 +1369,7 @@ setInterval(()=>{
       else if(S.mode==="online"&&S.isHost){S.seq++;finishGame(1-S.gs.turn,"超时");}
     }
   }else el.textContent="";
-  if(S.mode==="online")renderPlayers();
+  if(S.mode==="online"){renderPlayers();renderStatus();}
 },600);
 /* ================= 初始化 ================= */
 function openSetup(game){
