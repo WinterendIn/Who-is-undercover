@@ -98,7 +98,7 @@
   .btn-row .btn{margin-top:14px}
   details{margin-top:18px}
   summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700;font-size:16px}
-  details ol{color:var(--muted);line-height:1.9;margin:6px 0 0;padding-left:22px;font-size:15px}
+  details ol{color:var(--muted);line-height:1.9;margin:6px 0 0;padding-left:22px;font-size:15px;overflow-wrap:anywhere}
   .status{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
   .status .big{font-size:19px;font-weight:800}
   .pill{background:var(--chip);border-radius:999px;padding:5px 12px;font-size:13px;font-weight:700}
@@ -286,6 +286,11 @@
   .speech-item .stext{margin-top:2px;word-break:break-word}
   .send-tag{display:inline-block;margin-left:8px;font-size:13px;color:var(--muted);font-weight:400}
   .send-tag.failed{color:var(--danger)}
+  .btn.backup{min-height:44px;font-size:14px;font-weight:600;color:var(--muted);margin-top:22px}
+  .creator-note{
+    text-align:center;color:var(--muted);font-size:13px;line-height:1.75;
+    margin:24px auto 0;max-width:600px;padding:0 8px;
+  }
 </style>
 </head>
 <body>
@@ -314,7 +319,7 @@
   <!-- 首页：联机房间 / 房主主持 -->
   <section id="screen-home" class="card">
     <div class="mode-tabs" role="tablist">
-      <button type="button" id="tab-online" class="on">联机房间<small>各自手机打开文件玩</small></button>
+      <button type="button" id="tab-online" class="on">联机房间<small>微信里点卡片直接玩</small></button>
       <button type="button" id="tab-offline">房主主持<small>断网兜底 · 私发词卡</small></button>
     </div>
 
@@ -359,7 +364,7 @@
           </div>
         </div>
         <button type="button" class="btn" id="create-room-btn">▶ 创建房间</button>
-        <p class="hint" style="margin-top:12px">建房后把 6 位房间号发到群里。朋友打开同一个游戏文件，选「输房间号加入」填昵称就能入座，不用注册、不用登录。</p>
+        <p class="hint" style="margin-top:12px">建房后把 6 位房间号发到群里。朋友点群里的游戏卡片进入，选「输房间号加入」填昵称就能入座，不用注册、不用登录。</p>
       </div>
 
       <div id="join-form" hidden>
@@ -379,7 +384,7 @@
 
     <!-- 房主主持（兜底） -->
     <div id="panel-offline" hidden>
-      <p class="hint">连不上网时用这个：房主在这一页开局，把每个人的词卡私发过去，再把发言顺序发到群里。朋友不用打开任何文件。</p>
+      <p class="hint">连不上网时用这个：房主在这一页开局，把每个人的词卡私发过去，再把发言顺序发到群里。朋友不用打开游戏页面。</p>
       <div class="row">
         <div class="label">参加人数<small>4–12 人</small></div>
         <div class="stepper">
@@ -415,17 +420,14 @@
       <button type="button" class="btn" id="start-btn">♠ 开始发词</button>
     </div>
 
-    <button type="button" class="btn ghost" id="download-btn">⬇ 下载游戏文件（发到群聊）</button>
-
     <details>
       <summary>怎么发到群聊玩</summary>
       <ol>
-        <li>点上面的「下载游戏文件」，把「谁是卧底.html」保存到手机。</li>
-        <li>在微信群聊点「＋」→「文件」，把这个文件发到群里。</li>
-        <li>朋友下载文件后，<b>不要在微信预览里直接玩</b>（预览里按钮点不动）：点右上角「…」，选「在浏览器打开」，没有这一项就选「用其他应用打开」→ 手机自带浏览器。用浏览器打开后，页面顶部的红色提示会自动消失。</li>
-        <li>房主打开文件建房，把 6 位房间号发到群里；朋友打开文件选「输房间号加入」，填昵称入座。</li>
-        <li>全程不用注册、不用登录，也没有横幅。联机需要能正常上网；连不上时切到「房主主持」模式私发词卡照样能玩。</li>
-        <li>发言、提问、回答可以打字，也可以发语音：点「录语音」时浏览器会请求麦克风权限，允许后就能录，支持的浏览器还会自动把语音转成文字。微信内置浏览器可能不支持转文字，录不了时打字发送一样玩。</li>
+        <li>在微信里点开游戏链接 <b>https://winterendin.github.io/Who-is-undercover/</b>，进入游戏页面。</li>
+        <li>点右上角「…」→「发送给朋友」，选择群聊，发出<b>带图片的卡片</b>。注意：直接把链接粘贴到群里只会显示成纯文字，不会变成卡片。</li>
+        <li>房主在页面里建房，把 6 位房间号发到群里；朋友点卡片进入游戏，选「输房间号加入」，填昵称入座。</li>
+        <li>全程在微信里直接玩，不用注册、不用登录，也没有横幅。联机需要能正常上网；连不上时切到「房主主持」模式私发词卡照样能玩。</li>
+        <li>发言、提问、回答可以打字，也可以发语音：点「录语音」时允许麦克风权限就能录，支持时还会自动把语音转成文字，可修改后再发送。不支持转文字时，打字发送一样玩。</li>
       </ol>
     </details>
     <details>
@@ -438,6 +440,7 @@
         <li><b>胜负：</b>卧底全部被淘汰，平民胜；卧底人数达到或超过平民，卧底胜。没分出胜负就进入下一轮。</li>
       </ol>
     </details>
+    <button type="button" class="btn ghost backup" id="download-btn">⬇ 下载游戏文件（仅备用）</button>
   </section>
 
   <!-- 联机房间 -->
@@ -467,6 +470,8 @@
       <button type="button" class="btn ghost" id="restart-btn">结束本局</button>
     </div>
   </section>
+
+  <footer class="creator-note">创作者说明：本游戏由 WD 设计制作，和朋友一起在群聊里开局玩。玩法规则与词库为原创整理，欢迎分享给朋友一起玩；房间号只发给一起玩的朋友。</footer>
 </div>
 
 <div class="modal" id="modal" role="dialog" aria-modal="true">
@@ -2241,7 +2246,7 @@ $("create-room-btn").onclick = function(){
   }).catch(function(){
     setBusy(btn, false, "▶ 创建房间");
     showNetError("几个联机通道都连不上，可能是当前网络拦截了联机连接。" +
-      "可以换个网络（比如关掉 Wi-Fi 用流量）重试；或者直接用房主主持模式，你开局私发词卡，朋友不用打开文件也能玩。",
+      "可以换个网络（比如关掉 Wi-Fi 用流量）重试；或者直接用房主主持模式，你开局私发词卡，朋友不用打开游戏页面也能玩。",
       function(){ $("create-room-btn").onclick(); });
   });
 };
@@ -2458,8 +2463,7 @@ $("on-leave-btn").onclick = function(){
 $("on-copy-btn").onclick = function(){
   if (!O) return;
   copyText("🕵️ 谁是卧底开局啦！\n房间号：" + O.room +
-    "\n打开游戏链接或我发你的「谁是卧底.html」文件，选「输房间号加入」，填昵称就能入座，不用注册登录。发言可以打字，也可以发语音、语音转文字。\n" +
-    "（微信里打不开文件时，点右上角「…」选「在浏览器打开」）",
+    "\n点群里的游戏卡片进入（或打开游戏链接 https://winterendin.github.io/Who-is-undercover/ ），选「输房间号加入」，填昵称就能入座，不用注册登录。发言、提问、回答可以打字，也可以发语音，支持时会自动转文字。",
     "邀请已复制，去群里粘贴");
 };
 
@@ -3187,7 +3191,7 @@ function renderOnLobby(ph, v){
     '<p class="room-code-sub">房间号 · 已入座 ' + n + " / " + v.total + " 人 · 卧底 " +
     v.spyCount + " 人</p>";
   if (isHost){
-    html += '<p class="hint">把房间号发到群里，朋友打开游戏文件选「输房间号加入」填昵称入座。人齐了就开始抽卡；人没齐满 4 人也可以提前开始。</p>' +
+    html += '<p class="hint">把房间号发到群里，朋友点群里的游戏卡片进入，选「输房间号加入」填昵称入座。人齐了就开始抽卡；人没齐满 4 人也可以提前开始。</p>' +
       '<div class="plist">';
     v.players.forEach(function(p, i){
       html += '<div class="prow"><div class="pname">' + esc(p.name) +
@@ -3696,7 +3700,7 @@ $("download-btn").onclick = function(){
   a.click();
   document.body.removeChild(a);
   setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-  toast("文件已下载，去微信群聊以文件形式发送");
+  toast("备用文件已下载（仅备用，日常请在微信里发游戏卡片）");
 };
 
 /* ---------- 初始化 ---------- */
