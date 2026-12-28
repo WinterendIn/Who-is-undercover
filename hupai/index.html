@@ -336,7 +336,7 @@ details.rules ul{padding-left:20px;margin:8px 0}
       <details class="rules">
         <summary>玩法说明</summary>
         <ul>
-          <li><b>人数与牌副：</b>2 人起，联机最多 16 人（人越多每人手牌越少，16 人时每人约 6–7 张）。统一用两副牌，含大小王共 108 张：3 人及以下时，两副牌洗匀后随机分成两部分（各 54 张），随机选一部分作为本局牌随机分发，剩下的 54 张留在牌桌上不动、不参与游戏；4 人及以上时，108 张直接洗匀随机分配，不分两部分。</li>
+          <li><b>人数与牌副：</b>2 人起，联机最多 16 人（人越多每人手牌越少，16 人时每人约 6–7 张）。统一用两副牌，含大小王共 108 张：2 人时，两副牌洗匀后随机分成两部分（各 54 张），随机选一部分作为本局牌随机分发（每人 27 张），剩下的 54 张留在牌桌上不动、不参与游戏；3 人及以上时，不分两部分，108 张直接洗匀随机分配。</li>
           <li><b>座位与方向：</b>开局随机排座位顺序，随机顺时针或逆时针轮转。</li>
           <li><b>定先手：</b>每人掷两个骰子，总点数最大的人先出牌；平局的人重掷。定完先手后骰子隐藏，不再占牌桌。</li>
           <li><b>领出：</b>领出者任意选牌面朝下打出，并宣称「N 个 X」（比如两个 3）。实际出的牌所有人都看不见。</li>
@@ -960,8 +960,8 @@ function startRound(H){
   H.lastPlay = null; H.passers = []; H.reveal = null; H.rankings = [];
   var allCards = buildDeck(2);
   var deck;
-  if (ids.length <= 3){
-    /* 两副牌洗匀后随机分成两部分（各 54 张），随机选一部分发牌，
+  if (ids.length <= 2){
+    /* 仅 2 人局：两副牌洗匀后随机分成两部分（各 54 张），随机选一部分发牌，
        另一部分留在牌桌上显示不动，不参与本局 */
     var half = allCards.length / 2;
     var parts = [allCards.slice(0, half), allCards.slice(half)];
@@ -2270,8 +2270,8 @@ function statusText(view){
     var n = view.players.filter(function(p){ return !p.waiting; }).length;
     return "<b>大厅等待中</b> · 已入座 " + n + " 人（2–" + MAX_PLAYERS +
       " 人），统一两副牌（108 张）" +
-      (n <= 3 ? "，3 人及以下随机取一半 54 张发牌、另一半留桌不用。"
-              : "，4 人及以上 108 张全部发牌。");
+      (n === 2 ? "，2 人时随机取一半 54 张发牌、另一半留桌不用。"
+              : "，3 人及以上 108 张全部发牌。");
   }
   if (view.phase === "dice"){
     var waitingNames = view.diceCandidates.filter(function(cid){ return !view.dice[cid]; })
@@ -2334,7 +2334,7 @@ function renderTable(view){
       (view.direction === 1 ? "↻ 顺时针" : "↺ 逆时针") + "</div>";
   }
   html += "</div>";
-  /* 3 人及以下：另一半牌留在牌桌上不动，不参与本局 */
+  /* 仅 2 人局：另一半牌留在牌桌上不动，不参与本局 */
   if (view.unusedCount > 0 && view.phase !== "lobby" && view.phase !== "closed"){
     html += '<div class="unused-pile" aria-label="未用牌 ' + view.unusedCount +
       ' 张，留在牌桌上不参与本局"><div class="unused-stack">' +
@@ -2488,9 +2488,9 @@ function renderPanel(view){
     }).join("") + "</div>";
     html += '<p class="hint">已入座 ' + seated.length +
       " 人，统一两副牌（含大小王 108 张）：" +
-      (seated.length <= 3
-        ? "3 人及以下时洗匀后随机分成两部分，随机取一半 54 张发牌，剩下 54 张留在牌桌上不动。"
-        : "4 人及以上时 108 张全部洗匀随机分配。") +
+      (seated.length === 2
+        ? "2 人时洗匀后随机分成两部分，随机取一半 54 张发牌（每人 27 张），剩下 54 张留在牌桌上不动。"
+        : "3 人及以上时不分两部分，108 张全部洗匀随机分配。") +
       "开局随机座位顺序与顺/逆时针，再掷骰定先手，定完先手骰子隐藏。</p>";
     if (O.mode === "host" || O.mode === "ai"){
       html += '<button type="button" class="btn gold block" id="start-btn"' +
