@@ -11,6 +11,8 @@
 <meta property="og:description" content="2–16 人联机唬牌：面朝下出牌、宣称点数，跟牌、跳过或揭牌质疑。大小王万能牌，不用注册登录。">
 <meta property="og:type" content="website">
 <link rel="icon" href="data:,">
+<link rel="preconnect" href="https://broker-cn.emqx.io:8084" crossorigin>
+<link rel="preconnect" href="https://broker.emqx.io:8084" crossorigin>
 <title>唬牌</title>
 <style>
 :root{
@@ -493,8 +495,11 @@ function MiniMQTT(url, clientId, will) {
   this._connectReject = null;
   this._outbox = []; /* 断线/重连期间排队的消息，连上后按序补发，不静默丢弃 */
   this._ackWaiters = {}; /* packetId -> 回调，收到 PUBACK 时通知（意见反馈用它确认送达） */
-  this._backoff = 800;
+  this._backoff = 300;
   this._lastSeen = 0;
+  this._probeTimer = null;
+  this._watchdog = null;
+  this.onConnect = null;
 }
 MiniMQTT.prototype._encStr = function (s) {
   var b = new TextEncoder().encode(s);
@@ -537,13 +542,13 @@ MiniMQTT.prototype.connect = function (timeoutMs) {
         if (self.ws) { try { self.ws.close(); } catch (e) {} }
         r(new Error("connect timeout"));
       }
-    }, timeoutMs || 7000);
+    }, timeoutMs || 6000);
   });
 };
 /* 连接假死（微信切后台/弱网时 socket 还开着但包发不出去）时强制重连 */
 MiniMQTT.prototype.forceReconnect = function () {
   if (this.manualClose) return;
-  this._backoff = 300;
+  this._backoff = 200;
   if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
   if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) {
     try { this.ws.close(); } catch (e) {}
@@ -563,8 +568,23 @@ MiniMQTT.prototype.reconnectNow = function () {
   if (this.manualClose || this.connected) return;
   if (this.ws && this.ws.readyState === 0) return; /* 正在连接中 */
   if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
-  this._backoff = 800;
+  this._backoff = 300;
   this._open();
+};
+/* 切回前台/网络切换后探活：发一个心跳，超时没回音就判定假死强制重连。
+   比直接看 lastSeen 更准——后台时定时器被冻结，lastSeen 旧不代表连接死了。 */
+MiniMQTT.prototype.probe = function (timeoutMs) {
+  if (this.manualClose) return;
+  if (!this.connected) { this.reconnectNow(); return; }
+  var self = this, seenAt = this._lastSeen;
+  this._send(this._packet(0xC0, new Uint8Array(0)));
+  if (this._probeTimer) clearTimeout(this._probeTimer);
+  this._probeTimer = setTimeout(function () {
+    self._probeTimer = null;
+    if (!self.manualClose && self.connected && self._lastSeen <= seenAt) {
+      self.forceReconnect();
+    }
+  }, timeoutMs || 3000);
 };
 MiniMQTT.prototype._open = function () {
   var self = this;
@@ -579,9 +599,14 @@ MiniMQTT.prototype._open = function () {
   }
   ws.binaryType = "arraybuffer";
   this.ws = ws;
+  if (this._watchdog) clearTimeout(this._watchdog);
+  this._watchdog = setTimeout(function () {
+    self._watchdog = null;
+    if (self.ws === ws && !self.connected) { try { ws.close(); } catch (e) {} }
+  }, 7000);
   ws.onopen = function () {
     var flags = 0x02;
-    var vh = [self._encStr("MQTT"), new Uint8Array([4, 0, 0, 30])];
+    var vh = [self._encStr("MQTT"), new Uint8Array([4, 0, 0, 20])];
     var payload = [self._encStr(self.clientId)];
     if (self.will) {
       flags |= 0x04 | 0x08;
@@ -603,6 +628,8 @@ MiniMQTT.prototype._open = function () {
   ws.onclose = function () {
     if (self.ws !== ws) return; /* 已被新连接取代的旧 socket */
     self.connected = false;
+    if (self._watchdog) { clearTimeout(self._watchdog); self._watchdog = null; }
+    if (self._probeTimer) { clearTimeout(self._probeTimer); self._probeTimer = null; }
     if (self._pingTimer) { clearInterval(self._pingTimer); self._pingTimer = null; }
     if (self.onStatus) self.onStatus(false);
     if (!self._everConnected && self._connectReject) {
@@ -619,8 +646,10 @@ MiniMQTT.prototype._open = function () {
 MiniMQTT.prototype._scheduleReconnect = function () {
   var self = this;
   if (this.manualClose || this._reconnectTimer) return;
-  var delay = this._backoff;
-  this._backoff = Math.min(5000, this._backoff * 2);
+  /* 短退避 + 抖动：首次约 0.3 秒就重试，逐步拉长到 4 秒封顶，
+     短暂抖动能静默恢复，又不会在断网时疯狂重连耗电 */
+  var delay = Math.round(this._backoff * (0.8 + Math.random() * 0.4));
+  this._backoff = Math.min(4000, Math.max(450, this._backoff * 1.7));
   this._reconnectTimer = setTimeout(function () {
     self._reconnectTimer = null;
     if (!self.manualClose) self._open();
@@ -650,7 +679,8 @@ MiniMQTT.prototype._handle = function (header, body) {
     var rc = body[1];
     if (rc === 0) {
       this.connected = true;
-      this._backoff = 800;
+      this._backoff = 300;
+      if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; }
       this._lastSeen = Date.now();
       var self = this;
       Object.keys(this.topics).forEach(function (t) { self._subscribeWire(t); });
@@ -660,14 +690,16 @@ MiniMQTT.prototype._handle = function (header, body) {
       queued.forEach(function (bytes) { self._send(bytes); });
       if (this._pingTimer) clearInterval(this._pingTimer);
       this._pingTimer = setInterval(function () {
-        /* 弱网下连接可能假死：长时间收不到任何包就主动断开重连 */
-        if (Date.now() - self._lastSeen > 30000) {
+        /* 弱网下连接可能假死：心跳 8 秒一次，20 秒收不到任何包就主动断开重连
+           （正常时心跳回音每 8 秒刷新 lastSeen，20 秒无回音基本可判定假死） */
+        if (Date.now() - self._lastSeen > 20000) {
           if (self.ws) { try { self.ws.close(); } catch (e) {} }
           return;
         }
         self._send(self._packet(0xC0, new Uint8Array(0)));
-      }, 12000);
+      }, 8000);
       if (this.onStatus) this.onStatus(true);
+      if (this.onConnect) this.onConnect();
       if (this._everConnected && this.onReconnect) this.onReconnect();
       this._everConnected = true;
       if (this._connectResolve) {
@@ -747,6 +779,8 @@ MiniMQTT.prototype.disconnect = function () {
   Object.keys(waiters).forEach(function (k) { waiters[k](false); });
   if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
   if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
+  if (this._probeTimer) { clearTimeout(this._probeTimer); this._probeTimer = null; }
+  if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; }
   if (this.ws && this.ws.readyState === 1) {
     this._send(this._packet(0xE0, new Uint8Array(0)));
   }
@@ -827,9 +861,33 @@ function makeKeys(){
       sc.exportKey("jwk", pairs[1].publicKey)
     ]).then(function(pubs){
       return { priv: pairs[0].privateKey, signPriv: pairs[1].privateKey,
-        pub: { ecdh: pubs[0], sign: pubs[1] } };
+        pub: slimPub({ ecdh: pubs[0], sign: pubs[1] }) };
     });
   }).catch(function(){ return null; });
+}
+/* 公钥只留导入必需字段，减小加入/状态包体 */
+function slimPub(pub){
+  if (!pub) return null;
+  function slim(j){ return j ? { kty: j.kty, crv: j.crv, x: j.x, y: j.y } : null; }
+  return { ecdh: slim(pub.ecdh), sign: slim(pub.sign) };
+}
+/* 导入过的公钥缓存复用：房主每处理一个动作都要验签，
+   每次重新 importKey 是真机上可避免的开销 */
+var _signKeyCache = {}, _ecdhKeyCache = {};
+function cachedImport(cache, jwk, alg, usages){
+  var key = jwk.x + "." + jwk.y;
+  if (!cache[key]){
+    cache[key] = subtle().importKey("jwk", jwk, alg, false, usages)
+      .catch(function(){ delete cache[key]; return null; });
+  }
+  return cache[key];
+}
+/* 密钥在页面打开后空闲时预生成，点建房/加入时不用等生成；
+   同一页面内复用同一把钥匙，刷新重连回座也更顺 */
+var _keysPromise = null;
+function getKeys(){
+  if (!_keysPromise) _keysPromise = makeKeys();
+  return _keysPromise;
 }
 function signText(keys, text){
   var sc = subtle();
@@ -842,9 +900,10 @@ function signText(keys, text){
 function verifyText(signPubJwk, sigB64, text){
   var sc = subtle();
   if (!sc || !signPubJwk || !sigB64) return Promise.resolve(false);
-  return sc.importKey("jwk", signPubJwk,
-      { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"])
+  return cachedImport(_signKeyCache, signPubJwk,
+      { name: "ECDSA", namedCurve: "P-256" }, ["verify"])
     .then(function(pubKey){
+      if (!pubKey) return false;
       return sc.verify({ name: "ECDSA", hash: "SHA-256" }, pubKey,
         b64decode(sigB64), new TextEncoder().encode(text));
     })
@@ -857,9 +916,10 @@ function encryptFor(pubJwk, obj){
   return sc.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"])
     .then(function(pair){
       eph = pair;
-      return sc.importKey("jwk", pubJwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
+      return cachedImport(_ecdhKeyCache, pubJwk, { name: "ECDH", namedCurve: "P-256" }, []);
     })
     .then(function(pubKey){
+      if (!pubKey) throw new Error("import failed");
       return sc.deriveKey({ name: "ECDH", public: pubKey }, eph.privateKey,
         { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
     })
@@ -868,7 +928,7 @@ function encryptFor(pubJwk, obj){
       var data = new TextEncoder().encode(JSON.stringify(obj));
       return sc.encrypt({ name: "AES-GCM", iv: iv }, aesKey, data).then(function(ct){
         return sc.exportKey("jwk", eph.publicKey).then(function(epub){
-          return { pub: epub, iv: b64encode(iv), data: b64encode(ct) };
+          return { pub: slimPub({ ecdh: epub }).ecdh, iv: b64encode(iv), data: b64encode(ct) };
         });
       });
     })
@@ -896,7 +956,7 @@ function decryptWith(priv, enc){
    ============================================================ */
 function newHostState(hostId, hostName, hostPub){
   return {
-    phase: "lobby", round: 0, seq: 0, lastEid: null, ackedEids: [], chatSeen: {},
+    phase: "lobby", round: 0, seq: 0, lastEid: null, ackedEids: [], chatSeen: {}, logTotal: 0,
     players: [{ id: hostId, name: hostName, pub: hostPub || null, isHost: true,
       connected: true, hand: [], rank: null, waiting: false, isAI: false }],
     order: [], direction: 1, decks: 2, unusedCount: 0, inPlayCount: 0,
@@ -916,6 +976,7 @@ function activePlayers(H){
 }
 function logLine(H, text){
   H.log.push(text);
+  H.logTotal = (H.logTotal || 0) + 1;
   if (H.log.length > 80) H.log = H.log.slice(H.log.length - 80);
 }
 function nextActiveAfter(H, id){
@@ -1182,21 +1243,84 @@ function hostSkipCurrent(H){
 function publicView(H, room){
   return {
     t: "state", room: room, seq: H.seq, ts: Date.now(), lastEid: H.lastEid,
-    ackedEids: (H.ackedEids || []).slice(-30),
-    phase: H.phase, round: H.round, direction: H.direction, decks: H.decks,
-    unusedCount: H.unusedCount || 0, inPlayCount: H.inPlayCount || 0,
+    ackedEids: (H.ackedEids || []).slice(-12),
+    phase: H.phase, round: H.round, direction: H.direction,
+    unusedCount: H.unusedCount || 0,
     firstId: H.firstId || null, firstLeadPending: !!H.firstLeadPending,
     order: H.order.slice(),
     players: H.players.map(function(p){
       return { id: p.id, name: p.name, isHost: !!p.isHost, connected: !!p.connected,
-        count: p.hand.length, rank: p.rank, waiting: !!p.waiting, isAI: !!p.isAI };
+        count: p.hand.length, rank: p.rank, waiting: !!p.waiting, isAI: !!p.isAI,
+        hv: p._handVer || 0 };
     }),
     hostPub: (playerById(H, H.order[0]) && H.players[0]) ? H.players[0].pub : null,
     dice: H.dice, diceCandidates: H.diceCandidates.slice(), diceRound: H.diceRound,
     turnId: H.turnId, claimRank: H.claimRank, pileCount: H.pileCount,
     lastPlay: H.lastPlay, reveal: H.reveal, rankings: H.rankings.slice(),
-    log: H.log.slice(-40)
+    log: H.log.slice(-14), logTotal: H.logTotal || H.log.length
   };
+}
+
+/* ---------- 紧凑报文：手牌/动作减小包体，弱网下更快送达 ---------- */
+function encodeHand(hand){
+  return hand.map(function(c){
+    var rc = c.rank === "小王" ? 13 : c.rank === "大王" ? 14 : RANKS.indexOf(c.rank);
+    var sc = c.suit ? SUITS.indexOf(c.suit) : 4;
+    return String(c.uid).slice(1) + "." + rc + "." + sc;
+  }).join(",");
+}
+function decodeHand(str){
+  if (!str) return [];
+  return String(str).split(",").filter(Boolean).map(function(part){
+    var a = part.split("."), rc = parseInt(a[1], 10), sc = parseInt(a[2], 10);
+    return { uid: "c" + a[0],
+      rank: rc === 13 ? "小王" : rc === 14 ? "大王" : RANKS[rc],
+      suit: sc >= 0 && sc < 4 ? SUITS[sc] : "" };
+  });
+}
+function compactAction(action){
+  if (action.kind === "play"){
+    return { k: "p", r: action.claimRank,
+      u: action.uids.map(function(uid){ return parseInt(String(uid).slice(1), 10); }) };
+  }
+  if (action.kind === "pass") return { k: "s" };
+  if (action.kind === "challenge") return { k: "c" };
+  return { k: "r" };
+}
+function expandAction(a){
+  if (!a) return a;
+  if (a.kind) return a;
+  if (a.k === "p") return { kind: "play", claimRank: a.r,
+    uids: (a.u || []).map(function(n){ return "c" + n; }) };
+  if (a.k === "s") return { kind: "pass" };
+  if (a.k === "c") return { kind: "challenge" };
+  if (a.k === "r") return { kind: "roll" };
+  return a;
+}
+/* 状态只带最近 14 行日志，玩家本地按 logTotal 拼接增量，
+   既减小每次广播的包体，又保留完整对局记录 */
+function mergeLogInto(O, st){
+  if (!st || !st.log) return;
+  var total = st.logTotal || st.log.length;
+  var start = Math.max(0, total - st.log.length);
+  if (!O.logArr.length || start > O.logBase + O.logArr.length){
+    O.logArr = st.log.slice();
+    O.logBase = start;
+  } else {
+    var offset = start - O.logBase;
+    if (offset < 0){
+      O.logArr = st.log.slice();
+      O.logBase = start;
+    } else {
+      O.logArr = O.logArr.slice(0, offset).concat(st.log);
+    }
+  }
+  if (O.logArr.length > 80){
+    var cut = O.logArr.length - 80;
+    O.logArr = O.logArr.slice(cut);
+    O.logBase += cut;
+  }
+  st.log = O.logArr.slice();
 }
 
 /* ============================================================
@@ -1232,7 +1356,14 @@ function newSession(mode, room, myId, myName, mqtt, keys){
     hostChain: null, closedPending: false, closedTimer: null,
     chatLog: [], chatSeen: {}, chatBubbles: {}, chatBubbleTimer: null,
     chatUnread: 0, chatHistoryOpen: false, pendingChats: {}, chatCooldown: 0,
-    handCheckTimer: null, handReqAt: 0
+    handCheckTimer: null, handReqAt: 0,
+    logArr: [], logBase: 0, myHandVer: -1, lastHandSeq: -1, lastStateTs: 0,
+    connDownSince: 0, connTimer: null, lastConnToastAt: 0,
+    closedPendingSince: 0, closedToastTimer: null,
+    _lastBroadcastAt: 0, _pendingWire: null, _broadcastTimer: null,
+    lastFallbackTryAt: 0, _fallbackPromise: null,
+    _panelSig: null, _tableSig: null, _handRenderSig: null, _logSig: null,
+    lastErrorMsg: "", lastErrorAt: 0, lastWakePingAt: 0, lastWakePublishAt: 0
   };
 }
 /* ---------- 双通道：主通道 + 备用通道 ----------
@@ -1240,7 +1371,15 @@ function newSession(mode, room, myId, myName, mqtt, keys){
    房主从建房起双通道同时在线，玩家在主通道卡住时自动接上备用通道，
    动作/状态/聊天两边都发，靠 eid / cid / seq 去重，任一通道通就能玩。 */
 function fallbackBrokerIdx(room){
-  return (brokerIdxForRoom(room) + 1) % BROKERS.length;
+  /* 双通道里始终有一条国内通道（下标 3）：主通道不是国内时备用用国内，
+     主通道是国内时备用用全球通道。房主与玩家算出同一对通道。 */
+  var primary = brokerIdxForRoom(room);
+  return primary === 3 ? 0 : 3;
+}
+function otherBrokerIdx(){
+  var a = brokerIdxForRoom(O.room), b = fallbackBrokerIdx(O.room);
+  var cur = O.mqtt && O.mqtt._brokerIdx;
+  return cur === b ? a : b;
 }
 function publishRoom(topic, payload, opts){
   if (!O) return;
@@ -1262,14 +1401,43 @@ function publishRoom(topic, payload, opts){
 }
 function updateConn(){
   if (!O) return;
-  O.connected = !!((O.mqtt && O.mqtt.connected) || (O.mqtt2 && O.mqtt2.connected));
+  var nowConnected = !!((O.mqtt && O.mqtt.connected) || (O.mqtt2 && O.mqtt2.connected));
+  O.connected = nowConnected;
+  if (nowConnected){
+    if (O.connDownSince){
+      var downFor = Date.now() - O.connDownSince;
+      O.connDownSince = 0;
+      if (O.connTimer){ clearTimeout(O.connTimer); O.connTimer = null; }
+      /* 短暂抖动静默恢复；断了较久才提示，并立刻对账补发 */
+      if (downFor > 4000 && Date.now() - O.lastConnToastAt > 10000){
+        O.lastConnToastAt = Date.now();
+        toast("网络已恢复，继续打");
+        if (O.mode === "player"){ resendPendingNow(); resendPendingChats(); }
+        if (O.mode === "host") publishState();
+      }
+    }
+  } else if (!O.connDownSince){
+    O.connDownSince = Date.now();
+    if (O.connTimer) clearTimeout(O.connTimer);
+    O.connTimer = setTimeout(function(){
+      if (O && !O.connected) renderConn();
+    }, 4200);
+  }
   renderConn();
 }
 function ensureFallback(){
-  if (!O || O.mode === "ai" || O.mqtt2 || O.fallbackConnecting) return;
+  if (!O || O.mode === "ai") return Promise.resolve(false);
+  if (O.mqtt2){
+    /* 已有备用通道（连接中/重连中都由它自己恢复），不要再建一条顶替 */
+    return O._fallbackPromise || Promise.resolve(O.mqtt2.connected);
+  }
+  if (O.fallbackConnecting && O._fallbackPromise) return O._fallbackPromise;
   var room = O.room, base = topicBase(room), mode = O.mode, myId = O.myId;
-  var mqtt = new MiniMQTT(BROKERS[fallbackBrokerIdx(room)],
+  var idx = otherBrokerIdx();
+  O.lastFallbackTryAt = Date.now();
+  var mqtt = new MiniMQTT(BROKERS[idx],
     "hupai-" + (mode === "host" ? "h" : "p") + "f-" + myId, null);
+  mqtt._brokerIdx = idx;
   O.mqtt2 = mqtt;
   O.fallbackConnecting = true;
   mqtt.onMessage = function(topic, payload){
@@ -1283,8 +1451,9 @@ function ensureFallback(){
     }
   };
   mqtt.onStatus = function(){ if (O && O.room === room) updateConn(); };
-  mqtt.onReconnect = function(){
+  mqtt.onConnect = function(){
     if (!O || O.room !== room) return;
+    updateConn();
     if (mode === "host") publishState();
     else { sendJoin(); resendPendingNow(); resendPendingChats(); }
   };
@@ -1295,24 +1464,25 @@ function ensureFallback(){
     mqtt.subscribe(base + "p/" + myId);
     mqtt.subscribe(base + "chat");
   }
-  mqtt.connect(6000).then(function(){
-    if (!O || O.room !== room) { try { mqtt.disconnect(); } catch(e){} return; }
+  O._fallbackPromise = mqtt.connect(6000).then(function(){
+    if (!O || O.room !== room) { try { mqtt.disconnect(); } catch(e){} return false; }
     O.fallbackConnecting = false;
     updateConn();
-    if (mode === "host") publishState();
-    else { sendJoin(); resendPendingNow(); resendPendingChats(); }
+    return true;
   }).catch(function(){
     try { mqtt.disconnect(); } catch(e){}
     if (O && O.room === room){
-      O.mqtt2 = null;
+      if (O.mqtt2 === mqtt) O.mqtt2 = null;
       O.fallbackConnecting = false;
       updateConn();
       if (O.fallbackTimer) clearTimeout(O.fallbackTimer);
       O.fallbackTimer = setTimeout(function(){
         if (O && O.room === room) ensureFallback();
-      }, 20000);
+      }, 12000);
     }
+    return false;
   });
+  return O._fallbackPromise;
 }
 function showGameScreen(){
   $("screen-home").hidden = true;
@@ -1336,6 +1506,9 @@ function leaveToHome(msg){
     if (O.closedTimer) clearTimeout(O.closedTimer);
     if (O.chatBubbleTimer) clearTimeout(O.chatBubbleTimer);
     if (O.handCheckTimer) clearTimeout(O.handCheckTimer);
+    if (O.connTimer) clearTimeout(O.connTimer);
+    if (O.closedToastTimer) clearTimeout(O.closedToastTimer);
+    if (O._broadcastTimer) clearTimeout(O._broadcastTimer);
     Object.keys(O.pendingChats || {}).forEach(function(cid){
       if (O.pendingChats[cid].timer) clearTimeout(O.pendingChats[cid].timer);
     });
@@ -1355,8 +1528,8 @@ $("leave-btn").onclick = function(){
     publishRoom(base + "down", JSON.stringify({
       t: "state", room: O.room, phase: "closed", explicit: true,
       msg: "房主已结束房间", ts: Date.now()
-    }));
-    publishRoom(base + "down", "", { retain: true });
+    }), { qos: 0 });
+    publishRoom(base + "down", "", { retain: true, qos: 0 });
     leaveToHome("房间已结束");
   } else if (O.mode === "player"){
     sendControl("leave").then(function(){ leaveToHome("已离开房间"); });
@@ -1373,19 +1546,60 @@ $("copy-invite-btn").onclick = function(){
 };
 
 /* ---------- 房主发布状态 ---------- */
+function updateHandVersions(H){
+  H.players.forEach(function(p){
+    var sig = p.hand.map(function(c){ return c.uid; }).join(",");
+    if (p._handSig !== sig){
+      p._handSig = sig;
+      p._handVer = (p._handVer || 0) + 1;
+    }
+  });
+}
+function flushBroadcast(){
+  if (!O || !O._pendingWire) return;
+  var wire = O._pendingWire;
+  O._pendingWire = null;
+  O._lastBroadcastAt = Date.now();
+  publishRoom(topicBase(O.room) + "down", wire, { retain: true, qos: 0 });
+}
+function broadcastState(wire){
+  if (!O) return;
+  var now = Date.now();
+  /* 70ms 内连续多次状态变化（双通道重复加入、连续操作）合并成一次广播，
+     第一次立即发不增加延迟，后续只发最新一份 */
+  if (O._lastBroadcastAt && now - O._lastBroadcastAt < 70){
+    O._pendingWire = wire;
+    if (!O._broadcastTimer){
+      O._broadcastTimer = setTimeout(function(){
+        if (O) O._broadcastTimer = null;
+        flushBroadcast();
+      }, 70 - (now - O._lastBroadcastAt));
+    }
+    return;
+  }
+  O._pendingWire = wire;
+  flushBroadcast();
+}
 function publishState(){
   if (!O || !O.host) return;
   var H = O.host;
   H.seq++;
+  updateHandVersions(H);
   var view = publicView(H, O.room);
+  var wire = (O.mode === "host" && O.mqtt) ? JSON.stringify(view) : null;
+  view.log = H.log.slice(-40); /* 房主本地保留更多记录，广播只带尾部增量 */
   O.view = view;
   var me = playerById(H, O.myId);
   O.myHand = me ? me.hand.slice() : [];
-  if (O.mode === "host" && O.mqtt){
-    publishRoom(topicBase(O.room) + "down", JSON.stringify(view), { retain: true });
+  if (wire){
+    broadcastState(wire);
     H.players.forEach(function(p){
       if (p.id === O.myId || p.isAI) return;
-      sendPrivate(p, { t: "hand", seq: H.seq, hand: p.hand });
+      /* 手牌只在变化时加密发送；重连/主动索要时 _handForce 强制补发。
+         丢包由玩家按状态里的手牌版本号对账索要，不再定时全量重发。 */
+      if (p._handForce || p._handSentVer !== (p._handVer || 0)){
+        sendPrivate(p, { t: "hand", seq: H.seq, hand: p.hand });
+      }
     });
   }
   render();
@@ -1397,28 +1611,24 @@ function sendPrivate(player, obj, attempt){
   if (!player.pub || !player.pub.ecdh){
     /* 没有加密公钥绝不明文发手牌 */
     publishRoom(topic, JSON.stringify({ t: "error",
-      msg: "你的浏览器不支持安全加密，无法接收手牌，请换个浏览器重新加入" }));
+      msg: "你的浏览器不支持安全加密，无法接收手牌，请换个浏览器重新加入" }), { qos: 0 });
     return;
   }
-  /* 手牌没变且刚发过就不重复加密发送（每次状态都给所有人加密是真机卡顿源之一）；
-     超过 10 秒或玩家主动索要（_handSig 被清空）时重发，保证丢包能自愈。 */
-  if (obj.t === "hand" && !attempt){
-    var sig = obj.hand.map(function(c){ return c.uid; }).join(",");
-    if (player._handSig === sig && player._handSentAt &&
-        Date.now() - player._handSentAt < 10000) return;
-    player._handSig = sig;
-    player._handSentAt = Date.now();
-  }
-  encryptFor(player.pub.ecdh, obj).then(function(enc){
+  player._handSentVer = player._handVer || 0;
+  player._handForce = false;
+  var payloadObj = { t: "hand", seq: obj.seq, hv: player._handVer || 0,
+    hand: encodeHand(obj.hand) };
+  encryptFor(player.pub.ecdh, payloadObj).then(function(enc){
     if (!O || !O.mqtt) return;
-    if (enc) publishRoom(topic, JSON.stringify({ t: obj.t, seq: obj.seq, enc: enc }));
-    else if (!attempt){ player._handSig = null; sendPrivate(player, obj, 1); }
+    if (enc) publishRoom(topic, JSON.stringify(
+      { t: "hand", seq: obj.seq, hv: payloadObj.hv, enc: enc }));
+    else if (!attempt){ player._handSentVer = -1; sendPrivate(player, obj, 1); }
   });
 }
 function sendErrorTo(player, msg, eid){
   if (!O || !O.mqtt) return;
   publishRoom(topicBase(O.room) + "p/" + player.id,
-    JSON.stringify({ t: "error", msg: msg, eid: eid || null }));
+    JSON.stringify({ t: "error", msg: msg, eid: eid || null }), { qos: 0 });
 }
 /* 动作送达回执：房主处理完立刻私发，玩家不用等状态广播对账；
    同时状态里带最近 30 个已处理 eid，任一丢了另一条也能确认。 */
@@ -1428,7 +1638,7 @@ function sendAckTo(player, eid){
   var room = O.room;
   signText(O.keys, room + "|ack|" + eid + "|" + player.id).then(function(sig){
     if (O && O.room === room){
-      publishRoom(topic, JSON.stringify({ t: "ack", eid: eid, sig: sig }));
+      publishRoom(topic, JSON.stringify({ t: "ack", eid: eid, sig: sig }), { qos: 0 });
     }
   });
 }
@@ -1467,7 +1677,7 @@ function hostDoAction(action){
    切后台时 socket 还会假死。所以一手牌发出去后自动重试约 75 秒，
    同一 eid 房主只执行一次；重试中途自动接备用通道、强制重连假死连接，
    玩家不用手动点「重新发送」。确认靠房主回执 + 状态里的已处理 eid 列表。 */
-var PENDING_RETRY_DELAYS = [2500, 3500, 5000, 7000, 9000, 12000, 15000, 15000];
+var PENDING_RETRY_DELAYS = [1200, 1800, 2500, 3500, 5000, 7000, 10000, 12000];
 var PENDING_GIVE_UP_MS = 75000;
 function doAction(action, label){
   if (!O) return;
@@ -1507,12 +1717,15 @@ function sendPending(){
   pending.lastAttemptAt = Date.now();
   pending.brokerAck = false;
   schedulePendingRetry(pending);
-  /* 第 3 次还没确认：接备用通道；更久没确认且主通道长时间没动静：判定假死强制重连 */
-  if (pending.attempt >= 3) ensureFallback();
-  if (pending.attempt >= 4 && O.mqtt &&
-      Date.now() - pending.lastForceAt > 15000 &&
-      O.mqtt.checkStale(20000)){
-    pending.lastForceAt = Date.now();
+  /* 双通道从入座起就同时在线；第 2 次还没确认就检查备用通道是否需要重接，
+     更久没确认且某条通道长时间没动静：判定假死强制重连那条 */
+  if (pending.attempt >= 2) ensureFallback();
+  if (pending.attempt >= 3 && Date.now() - pending.lastForceAt > 12000){
+    var forced = false;
+    [O.mqtt, O.mqtt2].forEach(function(conn){
+      if (conn && conn.checkStale(15000)) forced = true;
+    });
+    if (forced) pending.lastForceAt = Date.now();
   }
   function publishPayload(){
     if (!O || O.pending !== pending || pending.state !== "sending") return;
@@ -1530,7 +1743,7 @@ function sendPending(){
   }
   pending.building = true;
   var msg = { t: "action", id: O.myId, eid: pending.eid };
-  encryptFor(hostPub.ecdh, pending.action).then(function(enc){
+  encryptFor(hostPub.ecdh, compactAction(pending.action)).then(function(enc){
     if (!enc) throw new Error("encrypt failed");
     msg.enc = enc;
     return signText(O.keys, O.room + "|" + O.myId + "|" + pending.eid + "|" + enc.data);
@@ -1579,7 +1792,7 @@ $("create-btn").onclick = function(){
   var btn = $("create-btn");
   btn.disabled = true; btn.textContent = "正在建房…";
   showNetProgress("正在连接游戏服务器，请稍等…");
-  makeKeys().then(function(keys){
+  getKeys().then(function(keys){
     if (!keys) throw new Error("no crypto");
     return tryCreateRoom(name, keys, 0, 0);
   }).then(function(){
@@ -1605,6 +1818,7 @@ function tryCreateRoom(name, keys, tryPos, attempt){
     msg: "房主已离开，房间关闭", ts: Date.now() });
   var mqtt = new MiniMQTT(BROKERS[brokerIdx], "hupai-h-" + myId,
     { topic: base + "down", payload: closedState, retain: true });
+  mqtt._brokerIdx = brokerIdx;
   var collision = false;
   mqtt.onMessage = function(topic, payload){
     if (topic === base + "down"){
@@ -1617,10 +1831,10 @@ function tryCreateRoom(name, keys, tryPos, attempt){
       handleUpMessage(payload);
     }
   };
-  return mqtt.connect(tryPos === 0 ? 4500 : 6500).then(function(){
+  return mqtt.connect(tryPos === 0 ? 4000 : 6000).then(function(){
     mqtt.subscribe(base + "down");
     mqtt.subscribe(base + "up");
-    return new Promise(function(r){ setTimeout(r, 500); });
+    return new Promise(function(r){ setTimeout(r, 350); });
   }).then(function(){
     if (collision && attempt < 3){
       mqtt.disconnect();
@@ -1631,7 +1845,7 @@ function tryCreateRoom(name, keys, tryPos, attempt){
     O.host = newHostState(myId, name, keys ? keys.pub : null);
     logLine(O.host, name + " 创建了房间 " + room + "，等朋友输房间号入座。");
     mqtt.onStatus = function(){ if (O) updateConn(); };
-    mqtt.onReconnect = function(){ if (O && O.mode === "host") publishState(); };
+    mqtt.onConnect = function(){ if (O && O.mode === "host") publishState(); };
     showGameScreen();
     publishState();
     ensureFallback(); /* 房主双通道同时在线，玩家主通道卡住时有备用路 */
@@ -1639,13 +1853,13 @@ function tryCreateRoom(name, keys, tryPos, attempt){
       if (!O || O.mode !== "host" || !O.host) return;
       var changed = false, now = Date.now();
       O.host.players.forEach(function(pl){
-        if (!pl.isHost && pl.connected && pl.lastSeen && now - pl.lastSeen > 75000){
+        if (!pl.isHost && pl.connected && pl.lastSeen && now - pl.lastSeen > 60000){
           pl.connected = false; changed = true;
           logLine(O.host, pl.name + " 掉线了（用同一昵称重新加入可回座，房主也可跳过）。");
         }
       });
       if (changed) publishState();
-    }, 20000);
+    }, 15000);
     toast("房间已创建，把房间号发到群里吧");
   }).catch(function(err){
     try { mqtt.disconnect(); } catch(e){}
@@ -1666,7 +1880,7 @@ $("join-btn").onclick = function(){
   var btn = $("join-btn");
   btn.disabled = true; btn.textContent = "加入中…";
   showNetProgress("正在连接游戏服务器并加入房间 " + room + "，请稍等…");
-  makeKeys().then(function(keys){
+  getKeys().then(function(keys){
     if (!keys) throw new Error("no crypto");
     var base = topicBase(room);
     var myId = randId();
@@ -1675,6 +1889,7 @@ $("join-btn").onclick = function(){
       payload: JSON.stringify({ t: "offline", id: myId }),
       retain: false
     });
+    mqtt._brokerIdx = brokerIdxForRoom(room);
     O = newSession("player", room, myId, name, mqtt, keys);
     mqtt.onMessage = function(topic, payload){
       if (!O) return;
@@ -1682,37 +1897,55 @@ $("join-btn").onclick = function(){
       else if (topic === base + "p/" + myId) handlePrivateMessage(payload);
       else if (topic === base + "chat") handleChatBroadcast(payload);
     };
-    mqtt.onStatus = function(){
-      if (!O) return;
-      updateConn();
-      if (!mqtt.connected){
-        /* 主通道断开超过 6 秒还没回来：自动接备用通道 */
-        setTimeout(function(){
-          if (O && O.mode === "player" && O.mqtt && !O.mqtt.connected) ensureFallback();
-        }, 6000);
-      }
-    };
-    mqtt.onReconnect = function(){
+    mqtt.onStatus = function(){ if (O) updateConn(); };
+    mqtt.onConnect = function(){
       if (O && O.mode === "player"){
         sendJoin();
         resendPendingNow();
         resendPendingChats();
       }
     };
-    return mqtt.connect().then(function(){
-      mqtt.subscribe(base + "down");
-      mqtt.subscribe(base + "p/" + myId);
-      mqtt.subscribe(base + "chat");
-      O.connected = true;
+    mqtt.subscribe(base + "down");
+    mqtt.subscribe(base + "p/" + myId);
+    mqtt.subscribe(base + "chat");
+    /* 双通道同时竞速连接（一条国内、一条全球/主通道），
+       哪条先通就先入座，另一条接上后自动成为冗余；
+       主通道彻底失败时备用通道顶上，并继续在后台重试主通道。 */
+    var primaryP = mqtt.connect(5000).then(function(){ return true; },
+      function(){ return false; });
+    var fallbackP = ensureFallback();
+    function maybePromote(){
+      if (!O || O.mode !== "player") return;
+      if (O.mqtt === mqtt && !mqtt.connected && O.mqtt2 && O.mqtt2.connected){
+        O.mqtt = O.mqtt2;
+        O.mqtt2 = null;
+        O.fallbackConnecting = false;
+        ensureFallback();
+      }
+    }
+    primaryP.then(maybePromote);
+    fallbackP.then(maybePromote);
+    return new Promise(function(resolve){
+      var settled = 0, done = false;
+      [primaryP, fallbackP].forEach(function(pr){
+        pr.then(function(ok){
+          settled++;
+          if (ok && !done){ done = true; resolve(true); }
+          else if (settled === 2 && !done){ done = true; resolve(false); }
+        });
+      });
+    }).then(function(anyConnected){
+      if (!anyConnected) throw new Error("all brokers failed");
+      if (!O || O.room !== room) return;
+      updateConn();
       showGameScreen();
       render();
       sendJoin();
       O.pingTimer = setInterval(function(){
-        if (O && O.mode === "player") sendControl("ping");
-      }, 25000);
+        if (O && O.mode === "player" && O.connected) sendControl("ping");
+      }, 20000);
       setTimeout(function(){
         if (O && O.mode === "player" && !joinedYet()){
-          /* 主通道迟迟没等到房主：换备用通道再加入一次 */
           ensureFallback();
           sendJoin();
           setTimeout(function(){
@@ -1720,9 +1953,9 @@ $("join-btn").onclick = function(){
               O.joinTimeout = true;
               render();
             }
-          }, 9000);
+          }, 7000);
         }
-      }, 9000);
+      }, 7000);
     });
   }).then(function(){
     btn.disabled = false; btn.textContent = "加入";
@@ -1740,7 +1973,7 @@ function sendJoin(){
   if (!O) return;
   publishRoom(topicBase(O.room) + "up", JSON.stringify({
     t: "join", id: O.myId, name: O.myName, pub: O.keys ? O.keys.pub : null
-  }), { queue: false });
+  }), { queue: false, qos: 0 });
 }
 function sendControl(t){
   if (!O || !O.mqtt) return Promise.resolve();
@@ -1748,7 +1981,8 @@ function sendControl(t){
   return signText(O.keys, O.room + "|" + O.myId + "|" + t + "|" + ts)
     .then(function(sig){
       if (O && O.mqtt) publishRoom(topicBase(O.room) + "up",
-        JSON.stringify({ t: t, id: O.myId, ts: ts, sig: sig }), { queue: false });
+        JSON.stringify({ t: t, id: O.myId, ts: ts, sig: sig }),
+        { queue: false, qos: 0 });
     });
 }
 function joinedYet(){
@@ -1764,6 +1998,7 @@ function handleDownMessage(payload){
     if (st.explicit || !joinedYet()){
       O.view = st;
       if (O.closedTimer) clearTimeout(O.closedTimer);
+      if (O.closedToastTimer) clearTimeout(O.closedToastTimer);
       O.closedPending = false;
       render();
       if (O.mqtt) O.mqtt.disconnect();
@@ -1773,14 +2008,22 @@ function handleDownMessage(payload){
       return;
     }
     /* 房主连接异常断开触发的关闭通知：先等他重连（他回来会广播新状态），
-       不要因为一次网络抖动就把全桌踢出去。25 秒没回来才真关闭。 */
+       不要因为一次网络抖动就把全桌踢出去。短暂抖动静默等待，
+       超过 6 秒才提示，30 秒没回来才真关闭。 */
     if (!O.closedPending){
       O.closedPending = true;
-      toast("房主连接暂时中断，等待重连…");
-      render();
+      O.closedPendingSince = Date.now();
+      if (O.closedToastTimer) clearTimeout(O.closedToastTimer);
+      O.closedToastTimer = setTimeout(function(){
+        if (O && O.closedPending){
+          toast("房主连接暂时中断，等待重连…");
+          render();
+        }
+      }, 6000);
       O.closedTimer = setTimeout(function(){
         if (!O || !O.closedPending) return;
         O.closedPending = false;
+        if (O.closedToastTimer) clearTimeout(O.closedToastTimer);
         O.view = { t: "state", room: O.room, phase: "closed",
           msg: "房主已离开，房间关闭", players: O.view ? O.view.players : [] };
         render();
@@ -1788,17 +2031,34 @@ function handleDownMessage(payload){
         if (O.mqtt2) O.mqtt2.disconnect();
         O.connected = false;
         renderConn();
-      }, 25000);
+      }, 30000);
     }
     return;
   }
-  if (st.seq && O.lastSeq && st.seq < O.lastSeq) return;
+  /* 双通道会收到同一份状态两次：seq 相同直接跳过，不重复渲染 */
+  if (st.seq && O.lastSeq && st.seq <= O.lastSeq){
+    /* 房主在原房间号重开（seq 归零）且我们正等他重连时，接受新大厅状态 */
+    if (!(O.closedPending && st.phase === "lobby")){
+      return;
+    }
+    O.lastSeq = 0;
+    O.logArr = []; O.logBase = 0;
+    O.myHandVer = -1; O.lastHandSeq = -1;
+    O.myHand = [];
+  }
   if (st.seq) O.lastSeq = st.seq;
+  O.lastStateTs = st.ts || Date.now();
   if (O.closedPending){
+    var pendingFor = Date.now() - (O.closedPendingSince || Date.now());
     O.closedPending = false;
     if (O.closedTimer) clearTimeout(O.closedTimer);
-    toast("房主已重连，继续打");
+    if (O.closedToastTimer) clearTimeout(O.closedToastTimer);
+    if (pendingFor > 6000) toast("房主已重连，继续打");
+    sendJoin();
+    resendPendingNow();
+    resendPendingChats();
   }
+  mergeLogInto(O, st);
   O.view = st;
   O.joinTimeout = false;
   /* 送达确认：状态里的已处理列表（不只最后一个），或牌局已推进的迹象 */
@@ -1825,15 +2085,19 @@ function scheduleHandCheck(){
   if (O.handCheckTimer) clearTimeout(O.handCheckTimer);
   O.handCheckTimer = setTimeout(function(){
     if (!O || O.mode !== "player" || !O.view) return;
+    if (O.pending && O.pending.state === "sending") return;
     var view = O.view;
     if (view.phase !== "play" && view.phase !== "dice" && view.phase !== "reveal") return;
     var me = viewPlayer(view, O.myId);
     if (!me || me.waiting) return;
-    if (me.count !== O.myHand.length && Date.now() - O.handReqAt > 5000){
+    /* 手牌版本号对不上或张数对不上，说明私发手牌丢了，主动索要一份 */
+    var stale = (me.hv != null && me.hv !== O.myHandVer) ||
+      me.count !== O.myHand.length;
+    if (stale && Date.now() - O.handReqAt > 4000){
       O.handReqAt = Date.now();
       sendControl("hand");
     }
-  }, 2500);
+  }, 1800);
 }
 function handlePrivateMessage(payload){
   var msg;
@@ -1841,6 +2105,7 @@ function handlePrivateMessage(payload){
   if (!msg || !O) return;
   if (msg.t === "ack"){
     if (!O.pending || msg.eid !== O.pending.eid) return;
+    if (O.pending.state !== "sending") return; /* 双通道重复回执，跳过验签 */
     var hostPub = O.view ? O.view.hostPub : null;
     if (msg.sig && hostPub && hostPub.sign){
       var eid = msg.eid, room = O.room, myId = O.myId;
@@ -1852,6 +2117,11 @@ function handlePrivateMessage(payload){
     return;
   }
   if (msg.t === "error"){
+    /* 双通道重复错误只处理一次 */
+    if (msg.msg && msg.msg === O.lastErrorMsg &&
+        Date.now() - O.lastErrorAt < 3000 && !msg.eid) return;
+    O.lastErrorMsg = msg.msg || "";
+    O.lastErrorAt = Date.now();
     if (msg.eid && O.pending && msg.eid === O.pending.eid){
       clearPending(msg.eid);
       toast(msg.msg || "操作没成功，请重试");
@@ -1859,10 +2129,12 @@ function handlePrivateMessage(payload){
       return;
     }
     if (!joinedYet()){
-      /* 昵称冲突时旧连接的掉线通知可能还没处理完，自动重试两次 */
-      if (msg.msg && msg.msg.indexOf("昵称已经有人在用") >= 0 && (O.joinRetries || 0) < 2){
+      /* 刷新页面后用同昵称回座：旧座位要等房主判定掉线后才能接管，
+         在后台持续重试约一分钟，不用玩家反复手动加入 */
+      if (msg.msg && msg.msg.indexOf("昵称已经有人在用") >= 0 && (O.joinRetries || 0) < 14){
         O.joinRetries = (O.joinRetries || 0) + 1;
-        setTimeout(function(){ if (O && O.mode === "player" && !joinedYet()) sendJoin(); }, 3000);
+        setTimeout(function(){ if (O && O.mode === "player" && !joinedYet()) sendJoin(); }, 4000);
+        render();
         return;
       }
       leaveToHome(msg.msg || "加入失败");
@@ -1870,8 +2142,13 @@ function handlePrivateMessage(payload){
       toast(msg.msg || "操作没成功");
     }
   } else if (msg.t === "hand"){
+    /* 双通道重复手牌只解密一份 */
+    if (msg.seq && msg.seq === O.lastHandSeq && msg.hv === O.myHandVer) return;
+    if (msg.seq) O.lastHandSeq = msg.seq;
     var apply = function(hand){
       if (!hand || !O) return;
+      if (typeof hand === "string") hand = decodeHand(hand);
+      if (msg.hv != null) O.myHandVer = msg.hv;
       O.myHand = sortHand(hand);
       var valid = {};
       O.myHand.forEach(function(c){ valid[c.uid] = true; });
@@ -1935,11 +2212,20 @@ function handleUpMessageInner(payload){
         }));
         return;
       }
+      /* 双通道/重试的重复加入（1.5 秒内）只处理一次 */
+      if (existing._lastJoinAt && Date.now() - existing._lastJoinAt < 1500) return;
+      existing._lastJoinAt = Date.now();
+      var wasConnected = existing.connected;
       existing.connected = true;
       existing.lastSeen = Date.now();
       if (!existing.pub) existing.pub = msg.pub || null;
-      existing._handSig = null; /* 重连后重发一份手牌 */
-      publishState();
+      existing._handForce = true; /* 重连后重发一份手牌 */
+      if (!wasConnected){
+        publishState(); /* 座位状态变化，广播给全桌 */
+      } else {
+        /* 本来就在线：状态靠保留消息同步，只私发手牌，不全桌广播 */
+        sendPrivate(existing, { t: "hand", seq: H.seq, hand: existing.hand });
+      }
       return;
     }
     var sameName = null;
@@ -1955,8 +2241,9 @@ function handleUpMessageInner(payload){
       replacePlayerId(H, sameName.id, msg.id);
       sameName.connected = true;
       sameName.lastSeen = Date.now();
+      sameName._lastJoinAt = Date.now();
       sameName.pub = msg.pub || null;
-      sameName._handSig = null;
+      sameName._handForce = true;
       logLine(H, name + " 重新连接，回到座位。");
       publishState();
       return;
@@ -1969,7 +2256,8 @@ function handleUpMessageInner(payload){
     }
     var waiting = H.phase !== "lobby";
     H.players.push({ id: msg.id, name: name, pub: msg.pub || null, isHost: false,
-      connected: true, lastSeen: Date.now(), hand: [], rank: null, waiting: waiting, isAI: false });
+      connected: true, lastSeen: Date.now(), _lastJoinAt: Date.now(),
+      hand: [], rank: null, waiting: waiting, isAI: false });
     logLine(H, name + (waiting ? " 加入房间，下一轮入座。" : " 入座。"));
     publishState();
     return;
@@ -1998,6 +2286,10 @@ function handleUpMessageInner(payload){
   }
   if (msg.t === "ping" || msg.t === "leave" || msg.t === "hand"){
     if (!msg.sig || !player.pub || !player.pub.sign) return;
+    /* 双通道同一份控制消息只验签一次 */
+    player._lastCtl = player._lastCtl || {};
+    if (player._lastCtl[msg.t] === msg.ts) return;
+    player._lastCtl[msg.t] = msg.ts;
     return verifyText(player.pub.sign, msg.sig,
       O.room + "|" + msg.id + "|" + msg.t + "|" + msg.ts)
     .then(function(ok){
@@ -2009,7 +2301,7 @@ function handleUpMessageInner(payload){
         if (!pl.connected){ pl.connected = true; publishState(); }
       } else if (msg.t === "hand"){
         pl.lastSeen = Date.now();
-        pl._handSig = null;
+        pl._handForce = true;
         sendPrivate(pl, { t: "hand", seq: O.host.seq, hand: pl.hand });
       } else {
         handleLeave(pl);
@@ -2030,17 +2322,16 @@ function handleUpMessageInner(payload){
     player.connected = true;
     player.lastSeen = Date.now();
     if (msg.eid && H.processed[msg.eid]){
-      /* 重发的动作：不重复执行，补发回执 + 状态对账 */
+      /* 重发/双通道重复动作：不重复执行，只补发回执，不再全桌广播状态 */
       sendAckTo(player, msg.eid);
-      publishState();
       return;
     }
-    var run = function(action){
+    var run = function(rawAction){
       if (!O || !O.host) return;
-      var err = applyAction(msg.id, action);
+      var err = applyAction(msg.id, expandAction(rawAction));
       if (err){
+        /* 动作无效状态没变，只私发错误，不全桌广播 */
         sendErrorTo(player, err, msg.eid);
-        publishState();
         return;
       }
       if (msg.eid){
@@ -2074,7 +2365,7 @@ function handleUpMessageInner(payload){
 function broadcastChat(player, text, cid){
   var msg = { t: "chat", id: player.id, name: player.name, cid: cid,
     text: text, ts: Date.now() };
-  publishRoom(topicBase(O.room) + "chat", JSON.stringify(msg));
+  publishRoom(topicBase(O.room) + "chat", JSON.stringify(msg), { qos: 0 });
   showChat(msg);
 }
 
@@ -2255,13 +2546,17 @@ function renderConn(){
     $("conn-text").textContent = "单机练习";
     return;
   }
-  pill.className = "pill" + (O.connected ? "" : " off");
-  $("conn-text").textContent = !O.connected ? "重连中…" :
-    (O.mqtt && !O.mqtt.connected && O.mqtt2 && O.mqtt2.connected)
-      ? "备用通道已连接" : "已连接";
+  /* 断开 4 秒内先不报警，短暂抖动静默恢复；任一通道通都算已连接 */
+  var downFor = (!O.connected && O.connDownSince) ? Date.now() - O.connDownSince : 0;
+  var alarming = !O.connected && downFor >= 4000;
+  pill.className = "pill" + (alarming ? " off" : "");
+  $("conn-text").textContent = O.connected ? "已连接" :
+    downFor < 4000 ? "已连接" :
+    downFor > 15000 ? "网络不稳定，重连中…" : "重连中…";
 }
 function statusText(view){
-  if (O && O.closedPending){
+  if (O && O.closedPending &&
+      Date.now() - (O.closedPendingSince || 0) >= 6000){
     return "<b>房主连接暂时中断</b>，正在等待重连，牌局不会丢…";
   }
   if (!view) return "正在加入房间…";
@@ -2298,6 +2593,21 @@ function statusText(view){
 }
 function renderTable(view){
   var table = $("table");
+  var bubbleSig = "";
+  if (O.chatBubbles){
+    bubbleSig = Object.keys(O.chatBubbles).filter(function(id){
+      return Date.now() - O.chatBubbles[id].ts < 4600;
+    }).map(function(id){ return id + ":" + O.chatBubbles[id].text; }).join("|");
+  }
+  var tableSig = JSON.stringify([view && view.phase, view && view.turnId,
+    view && view.pileCount, view && view.claimRank, view && view.lastPlay,
+    view && view.unusedCount, view && view.direction, view && view.order,
+    view && view.players, view && view.dice, bubbleSig,
+    (O.pending && O.pending.action.kind === "play" && O.pending.state !== "failed")
+      ? O.pending.action.uids.length + O.pending.action.claimRank : "",
+    O.myId]);
+  if (tableSig === O._tableSig) return;
+  O._tableSig = tableSig;
   if (!view || !view.players){
     table.innerHTML = '<div class="table-center"><div class="pile-empty">连接中…</div></div>';
     return;
@@ -2406,8 +2716,9 @@ function sendStateHTML(){
     return '<div class="send-state">「' + esc(O.pending.label) + '」已送达，正在同步牌局…</div>';
   }
   if (O.pending.state === "sending"){
+    var slow = Date.now() - O.pending.startedAt > 4000;
     return '<div class="send-state">「' + esc(O.pending.label) + '」' +
-      (O.pending.attempt > 1
+      (slow
         ? "网络有点慢，正在自动重试（第 " + O.pending.attempt + " 次），不用重复点…"
         : "发送中…") + "</div>";
   }
@@ -2452,9 +2763,22 @@ function bindHostControls(){
 }
 function renderPanel(view){
   var panel = $("panel");
+  var panelSig = JSON.stringify([view && view.phase, view && view.turnId,
+    view && view.claimRank, view && view.pileCount, view && view.lastPlay,
+    view && view.players, view && view.rankings, view && view.reveal,
+    view && view.dice, view && view.diceCandidates, view && view.diceRound,
+    view && view.msg, Object.keys(O.selected).sort().join(","),
+    O.claimSel, O.joinTimeout, O.joinRetries || 0, O.diceRolling, O.myId, O.mode, O.room,
+    O.pending ? [O.pending.kind, O.pending.label, O.pending.state,
+      O.pending.attempt, Date.now() - O.pending.startedAt > 4000,
+      O.pending.action] : null]);
+  if (panelSig === O._panelSig) return;
+  O._panelSig = panelSig;
   if (!view){
     panel.innerHTML = '<section class="card action-card"><div class="action-title">正在加入房间…</div>' +
-      '<p class="hint">' + (O.joinTimeout
+      '<p class="hint">' + (O.joinRetries
+        ? "同昵称的旧座位还在，正在等旧连接超时后自动回座（刷新页面后常见），请稍等…"
+        : O.joinTimeout
         ? "等了好一会儿还没连上房主。确认房间号没输错、房主已经建房并停留在房间里，然后重试。"
         : "正在连接房主，请稍等。") + "</p>" +
       (O.joinTimeout
@@ -2604,6 +2928,24 @@ function renderPanel(view){
   var myTurn = view.turnId === O.myId;
   var selCount = Object.keys(O.selected).length;
   html = '<section class="card action-card">';
+  if (myTurn && O.pending && O.pending.state !== "failed" &&
+      !(me && (me.waiting || me.rank != null))){
+    /* 乐观显示：动作已在本地生效，同步在后台完成，不用等网络回音 */
+    var pk = O.pending.action.kind;
+    html += '<div class="action-title">' +
+      (pk === "play" ? "已打出 " + O.pending.action.uids.length + " 张，宣称「" +
+          O.pending.action.uids.length + " 个 " + esc(O.pending.action.claimRank) + "」" :
+       pk === "pass" ? "你选择了跳过" :
+       pk === "challenge" ? "揭牌质疑中…" : esc(O.pending.label)) +
+      "</div>" +
+      '<p class="hint">' + (pk === "challenge"
+        ? "正在翻开上一手的牌，马上见分晓。"
+        : "已同步给其他玩家，轮到下一位。") + "</p>";
+    html += sendStateHTML() + hostControlsHTML(view) + "</section>";
+    panel.innerHTML = html;
+    bindSendState(); bindHostControls();
+    return;
+  }
   if (me && me.waiting){
     html += '<div class="action-title">观战中</div><p class="hint">你下一轮入座。' +
       "当前轮到 " + esc(nameOf(view, view.turnId)) + "。</p>";
@@ -2614,7 +2956,7 @@ function renderPanel(view){
     html += '<div class="action-title">轮到 ' + esc(nameOf(view, view.turnId)) + "</div>" +
       '<p class="hint">' + (view.claimRank
         ? "上一手宣称「" + view.lastPlay.count + " 个 " + view.claimRank + "」，等他跟牌、跳过或揭牌。"
-        : "等他领出任意点数。") + "</p>";
+        : "等他领出任意点数。") + "</p>" + sendStateHTML();
   } else if (!view.claimRank){
     html += '<div class="action-title">你领出：选牌 + 宣称点数</div>' +
       '<p class="hint">在下方手牌里点选要出的牌（面朝下，谁都看不见），再选宣称的点数。' +
@@ -2694,6 +3036,13 @@ function renderHand(view){
   hint.textContent = me && me.waiting ? "下一轮入座" :
     me && me.rank != null ? "已胜出离场" :
     visible.length + " 张" + (myTurn ? " · 点选要出的牌" : " · 只有你能看见");
+  var handSig = JSON.stringify([view.phase, view.turnId,
+    visible.map(function(c){ return c.uid; }).join(","),
+    Object.keys(O.selected).sort().join(","),
+    me && me.rank, me && me.waiting,
+    O.pending && O.pending.state !== "failed" ? O.pending.eid : ""]);
+  if (handSig === O._handRenderSig) return;
+  O._handRenderSig = handSig;
   if (!visible.length){
     handEl.innerHTML = '<div class="hand-empty">' +
       (me && me.waiting ? "本轮你观战，下一轮发牌入座。" :
@@ -2740,40 +3089,61 @@ function render(){
   renderConn();
   var view = O.view;
   var banner = $("status-banner");
-  banner.innerHTML = statusText(view);
+  var bannerHTML = statusText(view);
+  if (banner.innerHTML !== bannerHTML) banner.innerHTML = bannerHTML;
   banner.className = "status-banner" +
     (view && view.turnId === O.myId && view.phase === "play" ? " myturn" : "");
   renderTable(view);
   renderPanel(view);
   renderHand(view);
   var logEl = $("log-list");
-  if (view && view.log && view.log.length){
-    logEl.innerHTML = view.log.map(function(line){
-      return "<div>" + esc(line) + "</div>";
-    }).join("");
-    logEl.scrollTop = logEl.scrollHeight;
-  } else {
-    logEl.innerHTML = '<div class="hint">还没有记录。</div>';
+  var logSig = view && view.log && view.log.length
+    ? view.log.length + "|" + view.log[view.log.length - 1] : "";
+  if (logSig !== O._logSig){
+    O._logSig = logSig;
+    if (logSig){
+      logEl.innerHTML = view.log.map(function(line){
+        return "<div>" + esc(line) + "</div>";
+      }).join("");
+      logEl.scrollTop = logEl.scrollHeight;
+    } else {
+      logEl.innerHTML = '<div class="hint">还没有记录。</div>';
+    }
   }
 }
 function wakeConnections(){
   if (!O || O.mode === "ai") return;
+  /* 切后台/锁屏回来、网络切换（WiFi/流量）后：先探活两条通道，
+     假死的会被强制重连，断开的立刻重连，不等退避计时器 */
   [O.mqtt, O.mqtt2].forEach(function(conn){
-    if (!conn) return;
-    conn.reconnectNow();
-    conn.checkStale(25000); /* 切后台回来连接可能已假死 */
+    if (conn) conn.probe(3000);
   });
+  if (!O.mqtt2 && Date.now() - O.lastFallbackTryAt > 8000) ensureFallback();
   if (O.mode === "player"){
     if (!joinedYet()) sendJoin();
     if (O.pending && O.pending.state === "sending" &&
-        Date.now() - O.pending.lastAttemptAt > 3000) sendPending();
+        Date.now() - O.pending.lastAttemptAt > 2500) sendPending();
     resendPendingChats();
+    if (O.connected && Date.now() - O.lastWakePingAt > 5000){
+      O.lastWakePingAt = Date.now();
+      sendControl("ping");
+    }
+    scheduleHandCheck();
+  } else if (O.mode === "host" && O.host){
+    if (Date.now() - O.lastWakePublishAt > 5000){
+      O.lastWakePublishAt = Date.now();
+      publishState(); /* 房主回来立刻广播最新状态对账 */
+    }
   }
 }
 window.addEventListener("online", wakeConnections);
+window.addEventListener("pageshow", wakeConnections);
 document.addEventListener("visibilitychange", function(){
   if (!document.hidden) wakeConnections();
 });
+if (navigator.connection && navigator.connection.addEventListener){
+  navigator.connection.addEventListener("change", wakeConnections);
+}
 
 /* ============================================================
    聊天互动：文字 + 快捷表情，气泡显示在头像旁，记录可回看
@@ -2833,7 +3203,7 @@ function resendPendingChats(){
   Object.keys(O.pendingChats).forEach(function(cid){
     var pending = O.pendingChats[cid];
     if (pending.payloadStr){
-      publishRoom(topicBase(O.room) + "up", pending.payloadStr, { queue: false });
+      publishRoom(topicBase(O.room) + "up", pending.payloadStr, { queue: false, qos: 0 });
     }
   });
 }
@@ -2868,7 +3238,7 @@ function sendChat(rawText){
     if (!O || !O.pendingChats[cid]) return;
     pending.attempts++;
     if (pending.payloadStr){
-      publishRoom(topicBase(O.room) + "up", pending.payloadStr, { queue: false });
+      publishRoom(topicBase(O.room) + "up", pending.payloadStr, { queue: false, qos: 0 });
     }
     if (pending.attempts >= 3){
       delete O.pendingChats[cid];
@@ -2878,7 +3248,7 @@ function sendChat(rawText){
       if (!O || !O.pendingChats[cid]) return;
       ensureFallback();
       attemptSend();
-    }, pending.attempts === 1 ? 4000 : 6000);
+    }, pending.attempts === 1 ? 2500 : 4000);
   }
   signText(O.keys, O.room + "|" + O.myId + "|chat|" + cid + "|" + text)
   .then(function(sig){
@@ -3037,6 +3407,7 @@ $("fb-submit").onclick = function(){
     toast("反馈提交失败，可复制后发到群里");
   });
 };
+setTimeout(function(){ getKeys(); }, 400);
 </script>
 </body>
 </html>
