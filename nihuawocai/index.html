@@ -91,16 +91,16 @@ color:#fff;font-weight:800;font-size:16px;flex:none;border:2px solid var(--ink)}
 .timernum{font-weight:800;font-size:18px;min-width:44px;text-align:right}
 .timernum.low{color:var(--coral)}
 .wordhint{text-align:center;font-size:19px;font-weight:800;margin:0 0 10px;line-height:1.5}
-.wordhint.slots{letter-spacing:6px;font-size:24px;color:var(--blue)}
-.wordhint.cat{color:var(--sub);font-size:15px;font-weight:600}
-.wordhint.myword{color:var(--coral);font-size:26px;letter-spacing:3px}
+.wordhint .slots{letter-spacing:6px;font-size:24px;color:var(--blue)}
+.wordhint .cat{color:var(--sub);font-size:15px;font-weight:600}
+.wordhint .myword{color:var(--coral);font-size:26px;letter-spacing:3px}
 .canvasbox{position:relative;border:3px solid var(--ink);border-radius:18px;overflow:hidden;
 background:var(--paper);box-shadow:var(--shadow)}
 canvas#board{display:block;width:100%;aspect-ratio:1000/720;touch-action:none;background:#fff}
 .canvasmsg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
 background:rgba(255,255,255,.88);color:#1d2a4a;text-align:center;padding:20px;z-index:3}
-.canvasmsg.big{font-size:30px;font-weight:800;margin-bottom:8px}
-.canvasmsg.sub{color:#5b6b8c;font-size:16px;line-height:1.6}
+.canvasmsg .big{font-size:30px;font-weight:800;margin-bottom:8px}
+.canvasmsg .sub{color:#5b6b8c;font-size:16px;line-height:1.6}
 .tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
 .swatch{width:38px;height:38px;border-radius:50%;border:3px solid var(--line);padding:0;box-shadow:none;min-height:38px}
 .swatch.on{border-color:var(--ink);transform:scale(1.15)}
@@ -110,16 +110,22 @@ background:rgba(255,255,255,.88);color:#1d2a4a;text-align:center;padding:20px;z-
 /* chat */
 .chatboard{background:var(--card);border:2px solid var(--ink);border-radius:18px;box-shadow:var(--shadow);
 height:250px;overflow-y:auto;padding:12px;margin-top:12px}
-.msg{margin:0 0 10px;display:flex;flex-direction:column;max-width:82%}
-.msg.who{font-size:12px;color:var(--sub);margin:0 4px 3px;font-weight:600}
-.msg.bub{padding:8px 13px;border-radius:16px;font-size:16px;line-height:1.45;word-break:break-word;
-border:2px solid var(--line);background:var(--bubble-other);width:fit-content}
-.msg.me{align-self:flex-end;margin-left:auto;align-items:flex-end}
-.msg.me.bub{background:var(--bubble-me);color:#fff;border-color:var(--bubble-me)}
-.msg.sys{max-width:100%;align-items:center;margin:6px auto}
-.msg.sys.bub{background:transparent;border:none;color:var(--sub);font-size:14px;text-align:center;font-weight:700}
-.msg.good.bub{color:var(--teal);font-size:16px}
-.msg.pend{font-size:11px;color:var(--sub);margin-top:2px}
+.msgrow{display:flex;gap:8px;margin:0 0 12px;align-items:flex-start;max-width:90%}
+.msgrow.me{margin-left:auto;flex-direction:row-reverse}
+.msgrow .avatar{width:38px;height:38px;font-size:17px;margin-top:1px}
+.msgcol{display:flex;flex-direction:column;min-width:0}
+.msgrow.me .msgcol{align-items:flex-end}
+.msgrow .who{font-size:12px;color:var(--sub);margin:0 4px 3px;font-weight:700}
+.msgrow.me .who{text-align:right}
+.msgrow .bub{padding:8px 13px;border-radius:16px;border-top-left-radius:5px;font-size:16px;line-height:1.45;word-break:break-word;
+border:2px solid var(--line);background:var(--bubble-other);width:fit-content;max-width:100%}
+.msgrow.me .bub{background:var(--bubble-me);color:#fff;border-color:var(--bubble-me);
+border-top-left-radius:16px;border-top-right-radius:5px}
+.msgrow.sys{max-width:100%;justify-content:center;margin:8px auto}
+.msgrow.sys .bub{background:transparent;border:none;color:var(--sub);font-size:14px;text-align:center;font-weight:700;padding:2px 8px}
+.msgrow.sys.good .bub{color:var(--teal);font-size:15px}
+.msgrow .pend{font-size:11px;color:var(--sub);margin-top:2px}
+.rank .avatar{display:inline-flex;width:26px;height:26px;font-size:13px;vertical-align:-7px;margin-right:7px;border-width:1.5px}
 .emojir{display:flex;gap:4px;margin:10px 0 0;flex-wrap:wrap}
 .emojir button{border:none;box-shadow:none;background:transparent;font-size:25px;min-height:42px;min-width:42px;padding:4px}
 .stickbottom{position:sticky;bottom:0;background:var(--bg);padding:2px 0 calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:20}
@@ -131,14 +137,14 @@ border:2px solid var(--line);background:var(--bubble-other);width:fit-content}
 .sheet{background:var(--card);border:3px solid var(--ink);border-radius:20px;box-shadow:var(--shadow);
 max-width:520px;width:100%;padding:20px;max-height:88vh;overflow-y:auto}
 .sheet h2{margin:0 0 6px;font-size:24px;text-align:center}
-.sheet.sub{text-align:center;color:var(--sub);margin:0 0 14px;line-height:1.6}
+.sheet .sub{text-align:center;color:var(--sub);margin:0 0 14px;line-height:1.6}
 .cands{display:flex;flex-direction:column;gap:11px}
 .cand{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:15px 17px;font-size:21px}
 .cand small{font-size:14px;color:var(--sub);font-weight:600}
 .rank{width:100%;border-collapse:collapse;font-size:17px;margin:8px 0}
 .rank td{padding:9px 6px;border-bottom:1px solid var(--line)}
-.rank.pts{text-align:right;font-weight:800;color:var(--blue)}
-.rank.gain{text-align:right;color:var(--teal);font-weight:700;width:76px}
+.rank .pts{text-align:right;font-weight:800;color:var(--blue)}
+.rank .gain{text-align:right;color:var(--teal);font-weight:700;width:76px}
 .toast{position:fixed;left:50%;bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
 transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:999px;
 font-weight:700;z-index:80;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:90vw;text-align:center}
@@ -417,7 +423,7 @@ isHost:false,hostId:null,phase:"home",players:[],settings:{time:90,per:1},
 order:[],round:0,totalRounds:0,gameId:0,drawerId:null,word:null,wordMeta:null,
 myWord:null,candidates:null,hostCandidates:null,endsAt:0,duration:90,
 strokes:[],messages:[],usedWords:[],gains:{},revealedWord:null,roundNote:"",
-lastHostAt:0,joined:false,pendingChats:{}};
+lastHostAt:0,joined:false,pendingChats:{},localLobby:false};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[], sketchTimer=null;
@@ -434,6 +440,21 @@ clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.add("hidden")
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
 return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function normWord(s){return String(s||"").replace(/[\s，。！？、,.!?·~～\-—_'"“”‘’《》〈〉（）()\[\]]/g,"").toLowerCase();}
+function validColor(c){return /^#[0-9a-f]{6}$/i.test(c||"")?c:null;}
+function num(v,lo,hi){var n=Number(v);if(!isFinite(n))n=0;return Math.max(lo,Math.min(hi,n));}
+function str(v,max){return String(v==null?"":v).slice(0,max||60);}
+function hashStr(str){var h=0;str=String(str||"");for(var i=0;i<str.length;i++)h=(h*31+str.charCodeAt(i))>>>0;return h;}
+function colorForId(id,name){
+for(var i=0;i<S.players.length;i++){var p=S.players[i];
+if(p.id===id)return validColor(p.color)||AV_COLORS[i%AV_COLORS.length];}
+return AV_COLORS[hashStr(id||name)%AV_COLORS.length];
+}
+function initialOf(name){var t=String(name||"").trim();return t?Array.from(t)[0]:"?";}
+function nextAvColor(){
+var used={};S.players.forEach(function(p){if(p.color)used[p.color]=1;});
+for(var i=0;i<AV_COLORS.length;i++)if(!used[AV_COLORS[i]])return AV_COLORS[i];
+return AV_COLORS[S.players.length%AV_COLORS.length];
+}
 
 /* ================= MQTT 双通道 ================= */
 var clients=[], outQueue=[];
@@ -530,13 +551,15 @@ if(S.gains[oldId]!=null){S.gains[m.from]=S.gains[oldId];delete S.gains[oldId];}
 sendSync(m.from);broadcastState();renderAll();return;
 }
 if(S.players.length>=12){publish({type:"full",to:m.from});return;}
-S.players.push({id:m.from,name:name,score:0,online:true,bot:false,correct:false,lastSeen:Date.now()});
+S.players.push({id:m.from,name:name,score:0,online:true,bot:false,correct:false,lastSeen:Date.now(),color:nextAvColor()});
 sysMsg(name+" 入座了");
 sendSync(m.from);broadcastState();renderAll();return;
 }
 if(!p)return;
 p.lastSeen=Date.now(); if(!p.online){p.online=true;broadcastState();renderAll();}
 if(m.type==="ping")return;
+if(m.type==="backLobby"){if(S.phase==="finished")hostBackToLobby();return;}
+if(m.type==="againReq"){if(S.phase==="finished")hostStartGame();return;}
 if(m.type==="syncReq"){sendSync(m.from);return;}
 if(m.type==="choose"){
 if(S.phase==="choosing"&&m.from===S.drawerId&&S.hostCandidates){
@@ -554,22 +577,35 @@ if(S.phase==="lobby"){S.players=S.players.filter(function(x){return x.id!==p.id;
 broadcastState();renderAll();return;
 }
 }
+function sanCandidates(list){
+return (Array.isArray(list)?list:[]).slice(0,3).map(function(c){
+return {w:str(c&&c.w,20),c:str(c&&c.c,20),d:Math.round(num(c&&c.d,1,3))};})
+.filter(function(c){return c.w;});
+}
 function handleClientNet(m){
 if(m.type==="full"&&m.to===S.meId){toast("房间已满（最多 12 人）");return;}
 if(m.type==="state"){S.lastHostAt=Date.now();applyState(m.state);return;}
 if(m.type==="sync"&&m.to===S.meId){
 S.lastHostAt=Date.now();
-S.strokes=m.strokes||[];S.messages=m.messages||[];
+S.strokes=(Array.isArray(m.strokes)?m.strokes:[]).slice(0,400).map(function(st){
+return {id:str(st&&st.id,80),color:validColor(st&&st.color)||"#1d2a4a",width:num(st&&st.width,1,60),
+pts:(Array.isArray(st&&st.pts)?st.pts:[]).slice(0,2000).filter(function(pt){
+return Array.isArray(pt)&&isFinite(Number(pt[0]))&&isFinite(Number(pt[1]));})
+.map(function(pt){return [num(pt[0],-100,1100),num(pt[1],-100,820)];})};});
+S.messages=(Array.isArray(m.messages)?m.messages:[]).slice(-80).map(function(x){
+return {id:str(x&&x.id,80),kind:["chat","sys","good"].indexOf(x&&x.kind)>=0?x.kind:"sys",
+fromId:str(x&&x.fromId,40),name:str(x&&x.name,10),text:str(x&&x.text,200),
+color:validColor(x&&x.color)};});
 applyState(m.state);redrawAll();renderMessages(true);
-if(m.word)S.myWord=m.word;
-if(m.candidates){S.candidates=m.candidates;renderChoose();}
+if(m.word)S.myWord=str(m.word,20);
+if(m.candidates){S.candidates=sanCandidates(m.candidates);renderChoose();}
 return;
 }
-if(m.type==="word"&&m.to===S.meId){S.myWord=m.word;renderAll();return;}
-if(m.type==="candidates"&&m.to===S.meId){S.candidates=m.list;renderChoose();return;}
+if(m.type==="word"&&m.to===S.meId){S.myWord=str(m.word,20);renderAll();return;}
+if(m.type==="candidates"&&m.to===S.meId){S.candidates=sanCandidates(m.list);renderChoose();return;}
 if(m.type==="msg"){S.lastHostAt=Date.now();applyMsg(m.msg);return;}
 if(m.type==="hint"&&m.to===S.meId){
-applyMsg({id:uid(),kind:"sys",text:m.text});return;
+applyMsg({id:uid(),kind:"sys",text:str(m.text,200)});return;
 }
 if(m.type==="stroke"&&m.from!==S.meId){applySegment(m.strokeId,m.color,m.width,m.pts,false);return;}
 if(m.type==="undo"&&m.from!==S.meId){removeStroke(m.strokeId);return;}
@@ -585,7 +621,7 @@ publish(m);
 }
 function publicState(){
 return {phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,
-players:S.players.map(function(p){return {id:p.id,name:p.name,score:p.score,online:p.online,bot:!!p.bot,correct:!!p.correct};}),
+players:S.players.map(function(p){return {id:p.id,name:p.name,score:p.score,online:p.online,bot:!!p.bot,correct:!!p.correct,color:validColor(p.color)||colorForId(p.id,p.name)};}),
 order:S.order,round:S.round,totalRounds:S.totalRounds,gameId:S.gameId,drawerId:S.drawerId,
 wordMeta:S.wordMeta,endsAt:S.endsAt,duration:S.duration,gains:S.gains,
 revealedWord:S.phase==="roundEnd"||S.phase==="finished"?S.revealedWord:null,roundNote:S.roundNote};
@@ -595,14 +631,33 @@ if(S.mode!=="online"||!S.isHost)return;
 publish({type:"state",state:publicState()},false);
 }
 function applyState(st){
-if(!st)return;
+if(!st||typeof st!=="object")return;
 var prevPhase=S.phase,prevRound=S.round,prevGame=S.gameId;
-S.phase=st.phase;S.hostId=st.hostId;S.settings=st.settings;S.players=st.players;
-S.order=st.order;S.round=st.round;S.totalRounds=st.totalRounds;S.gameId=st.gameId;
-S.drawerId=st.drawerId;S.wordMeta=st.wordMeta;S.endsAt=st.endsAt;S.duration=st.duration;
-S.gains=st.gains||{};S.revealedWord=st.revealedWord;S.roundNote=st.roundNote||"";
+var phases=["lobby","choosing","drawing","roundEnd","finished"];
+var inPhase=phases.indexOf(st.phase)>=0?st.phase:"lobby";
+if(inPhase!=="finished")S.localLobby=false;
+S.phase=(S.localLobby&&inPhase==="finished")?"lobby":inPhase;
+S.hostId=str(st.hostId,40)||null;
+S.settings={time:[60,90,120].indexOf(Number(st.settings&&st.settings.time))>=0?Number(st.settings.time):90,
+per:[1,2].indexOf(Number(st.settings&&st.settings.per))>=0?Number(st.settings.per):1};
+S.players=(Array.isArray(st.players)?st.players:[]).slice(0,12).map(function(p){
+return {id:str(p&&p.id,40),name:str(p&&p.name,10)||"玩家",score:Math.round(num(p&&p.score,-9999,99999)),
+online:!!(p&&p.online),bot:!!(p&&p.bot),correct:!!(p&&p.correct),
+color:validColor(p&&p.color)};}).filter(function(p){return p.id;});
+S.order=(Array.isArray(st.order)?st.order:[]).slice(0,12).map(function(id){return str(id,40);});
+S.round=Math.round(num(st.round,0,99));S.totalRounds=Math.round(num(st.totalRounds,0,99));
+S.gameId=Math.round(num(st.gameId,0,999999));
+S.drawerId=str(st.drawerId,40)||null;
+S.wordMeta=st.wordMeta&&typeof st.wordMeta==="object"?
+{len:Math.round(num(st.wordMeta.len,1,20)),cat:str(st.wordMeta.cat,20),
+diff:Math.round(num(st.wordMeta.diff,1,3))}:null;
+S.endsAt=num(st.endsAt,0,9999999999999);S.duration=num(st.duration,0,600);
+S.gains={};if(st.gains&&typeof st.gains==="object")
+Object.keys(st.gains).slice(0,20).forEach(function(k){S.gains[str(k,40)]=Math.round(num(st.gains[k],-9999,99999));});
+S.revealedWord=st.revealedWord?str(st.revealedWord,20):null;
+S.roundNote=str(st.roundNote,60);
 S.joined=true;
-if(st.round!==prevRound||st.gameId!==prevGame){
+if(S.round!==prevRound||S.gameId!==prevGame){
 S.strokes=[];S.myWord=null;S.candidates=null;redrawAll();
 }
 if(prevPhase!==S.phase&&S.phase==="choosing"){S.myWord=null;}
@@ -617,7 +672,7 @@ if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
 return msg;
 }
 function chatMsg(p,text,msgId){
-var msg={id:msgId||uid(),kind:"chat",fromId:p.id,name:p.name,text:text};
+var msg={id:msgId||uid(),kind:"chat",fromId:p.id,name:p.name,text:text,color:validColor(p.color)||colorForId(p.id,p.name)};
 applyMsg(msg);
 if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
 return msg;
@@ -635,7 +690,9 @@ out.push(c);
 return out;
 }
 function hostStartGame(){
-if(S.players.length<2){toast("至少 2 个人才能开始");return;}
+S.players=S.players.filter(function(p){return p.online||p.bot;});
+if(S.players.length<2){toast("至少 2 个人才能开始，已返回大厅");hostBackToLobby();return;}
+S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
 S.players.forEach(function(p){p.score=0;p.correct=false;});
 S.order=S.players.map(function(p){return p.id;});
 for(var i=S.order.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=S.order[i];S.order[i]=S.order[j];S.order[j]=t;}
@@ -743,9 +800,26 @@ broadcastState();renderAll();
 }
 function hostBackToLobby(){
 clearBotTimers();
-S.phase="lobby";S.round=0;S.drawerId=null;S.word=null;S.wordMeta=null;S.revealedWord=null;
+S.phase="lobby";S.localLobby=false;S.round=0;S.totalRounds=0;S.order=[];
+S.drawerId=null;S.word=null;S.wordMeta=null;S.myWord=null;
+S.candidates=null;S.hostCandidates=null;S.revealedWord=null;S.roundNote="";
+S.gains={};S.endsAt=0;S.usedWords=[];S.strokes=[];redrawAll();
 S.players=S.players.filter(function(p){return p.online||p.bot;});
+S.players.forEach(function(p){p.correct=false;p.score=0;});
+$("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
+renderResult._key="";
 broadcastState();renderAll();
+toast("已返回大厅，可以重新开始");
+}
+function clientBackToLobby(){
+/* 非房主点返回大厅：先本地回大厅立刻有反应，同时请房主带全桌回大厅；
+   房主若点了再来一局，下一局状态会自动把自己带进游戏 */
+S.localLobby=true;S.phase="lobby";S.endsAt=0;
+$("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
+renderResult._key="";
+publish({type:"backLobby"});
+renderAll();
+toast("已返回大厅，等房主开始下一局");
 }
 
 /* ================= 单机电脑玩家 ================= */
@@ -827,7 +901,12 @@ if(pts.length===1&&!prev)ctx.lineTo(pts[0][0]+0.1,pts[0][1]+0.1);
 ctx.stroke();
 }
 function applySegment(strokeId,color,width,pts,local){
-if(!pts||!pts.length)return;
+if(!Array.isArray(pts)||!pts.length)return;
+strokeId=str(strokeId,80);color=validColor(color)||"#1d2a4a";width=num(width,1,60);
+pts=pts.slice(0,200).filter(function(pt){
+return Array.isArray(pt)&&isFinite(Number(pt[0]))&&isFinite(Number(pt[1]));})
+.map(function(pt){return [num(pt[0],-100,1100),num(pt[1],-100,820)];});
+if(!pts.length)return;
 var st=S.strokes.filter(function(x){return x.id===strokeId;})[0];
 var prev=null;
 if(!st){st={id:strokeId,color:color,width:width,pts:[]};S.strokes.push(st);}
@@ -918,6 +997,9 @@ t.appendChild(cl);
 
 /* ================= 聊天/猜词 ================= */
 function applyMsg(msg){
+if(!msg||typeof msg!=="object")return;
+msg={id:str(msg.id,80)||uid(),kind:["chat","sys","good"].indexOf(msg.kind)>=0?msg.kind:"sys",
+fromId:str(msg.fromId,40),name:str(msg.name,10),text:str(msg.text,200),color:validColor(msg.color)};
 if(S.messages.some(function(m){return m.id===msg.id;})){
 /* 确认乐观消息 */
 if(S.pendingChats[msg.id]){delete S.pendingChats[msg.id];renderMessages();}
@@ -932,11 +1014,14 @@ var box=$("chatboard");
 var nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90;
 box.innerHTML=S.messages.map(function(m){
 if(m.kind==="sys"||m.kind==="good")
-return '<div class="msg sys'+(m.kind==="good"?" good":"")+'"><div class="bub">'+esc(m.text)+'</div></div>';
+return '<div class="msgrow sys'+(m.kind==="good"?" good":"")+'"><div class="bub">'+esc(m.text)+'</div></div>';
 var mine=m.fromId===S.meId;
 var pend=S.pendingChats[m.id]?'<div class="pend">发送中…</div>':"";
-return '<div class="msg'+(mine?" me":"")+'">'+(mine?"":'<div class="who">'+esc(m.name)+'</div>')+
-'<div class="bub">'+esc(m.text)+'</div>'+pend+'</div>';
+var color=validColor(m.color)||colorForId(m.fromId,m.name);
+return '<div class="msgrow'+(mine?" me":"")+'">'+
+'<span class="avatar" style="background:'+color+'" aria-hidden="true">'+esc(initialOf(m.name))+'</span>'+
+'<div class="msgcol"><div class="who">'+esc(m.name)+(mine?"（我）":"")+'</div>'+
+'<div class="bub">'+esc(m.text)+'</div>'+pend+'</div></div>';
 }).join("");
 if(forceScroll||nearBottom)box.scrollTop=box.scrollHeight;
 }
@@ -949,7 +1034,7 @@ return;
 }
 /* 非房主：乐观显示 + 发给房主判定 */
 var msgId=uid();
-var optimistic={id:msgId,kind:"chat",fromId:S.meId,name:S.meName,text:text};
+var optimistic={id:msgId,kind:"chat",fromId:S.meId,name:S.meName,text:text,color:colorForId(S.meId,S.meName)};
 S.pendingChats[msgId]={text:text,at:Date.now()};
 applyMsg(optimistic);
 publish({type:"guess",text:text,msgId:msgId});
@@ -983,15 +1068,19 @@ if(p.id===S.drawerId&&(S.phase==="drawing"||S.phase==="choosing"))badges+='<span
 if(p.correct&&S.phase==="drawing")badges+='<span class="badge ok">猜中✓</span>';
 if(!p.online&&!p.bot)badges+='<span class="badge">掉线</span>';
 return '<span class="pchip'+(!p.online&&!p.bot?" off":"")+'">'+
-'<span class="avatar" style="background:'+AV_COLORS[i%AV_COLORS.length]+'">'+esc(p.name[0]||"?")+'</span>'+
+'<span class="avatar" style="background:'+(validColor(p.color)||AV_COLORS[i%AV_COLORS.length])+'">'+esc(initialOf(p.name))+'</span>'+
 esc(p.name)+(p.id===S.meId?"（我）":"")+badges+
-(withScore?' <b>'+p.score+'分</b>':"")+'</span>';
+(withScore?' <b>'+Math.round(num(p.score,-9999,99999))+'分</b>':"")+'</span>';
 }).join("");
 }
 function renderAll(){
-if(S.phase==="home"){show("scr-home");return;}
+if(S.phase==="home"){show("scr-home");
+$("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
+renderResult._key="";return;}
 if(S.phase==="lobby"){
 show("scr-lobby");
+$("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
+renderResult._key="";
 $("lobby-code").innerHTML="<small>"+(S.mode==="single"?"单机练习":"房间号（发给朋友）")+"</small>"+
 (S.mode==="single"?"你 + 3 个电脑":S.room);
 $("lobby-count").textContent="（"+S.players.length+" 人）";
@@ -1071,13 +1160,17 @@ var sorted=S.players.slice().sort(function(a,b){return b.score-a.score;});
 var medals=["🥇","🥈","🥉"];
 return sorted.map(function(p,i){
 var gain=S.gains[p.id];
-return "<tr><td>"+(medals[i]||(i+1)+".")+" "+esc(p.name)+(p.id===S.meId?"（我）":"")+"</td>"+
-(withGain?'<td class="gain">'+(gain?"+"+gain:"")+"</td>":"")+
-'<td class="pts">'+p.score+" 分</td></tr>";
+return "<tr><td>"+(medals[i]||(i+1)+".")+' <span class="avatar" style="background:'+(validColor(p.color)||colorForId(p.id,p.name))+'">'+esc(initialOf(p.name))+"</span>"+esc(p.name)+(p.id===S.meId?"（我）":"")+"</td>"+
+(withGain?'<td class="gain">'+(gain?"+"+Math.round(num(gain,-9999,99999)):"")+"</td>":"")+
+'<td class="pts">'+Math.round(num(p.score,-9999,99999))+" 分</td></tr>";
 }).join("");
 }
 function renderResult(){
 var modal=$("modal-result");
+var key=S.phase+"|"+S.gameId+"|"+S.round+"|"+(S.isHost?1:0)+"|"+(S.revealedWord||"")+"|"+
+S.players.map(function(p){return p.id+":"+p.score+":"+(S.gains[p.id]||0);}).join(",");
+if((S.phase==="roundEnd"||S.phase==="finished")&&renderResult._key===key&&!modal.classList.contains("hidden"))return;
+renderResult._key=key;
 if(S.phase==="roundEnd"){
 modal.classList.remove("hidden");
 $("result-title").textContent=S.roundNote||"本轮结束";
@@ -1107,7 +1200,12 @@ var back=document.createElement("button");back.className="btn-ghost";
 back.textContent="返回大厅";back.onclick=function(){hostBackToLobby();};
 btns2.appendChild(again);btns2.appendChild(back);
 }else{
-btns2.innerHTML="<p class='sub' style='flex:1'>等房主再来一局或返回大厅…</p>";
+var again2=document.createElement("button");again2.className="btn-main";again2.style.width="auto";
+again2.textContent="再来一局";
+again2.onclick=function(){publish({type:"againReq"});toast("已请房主再来一局…");};
+var back2=document.createElement("button");back2.className="btn-ghost";
+back2.textContent="返回大厅";back2.onclick=function(){clientBackToLobby();};
+btns2.appendChild(again2);btns2.appendChild(back2);
 }
 }else modal.classList.add("hidden");
 }
@@ -1182,7 +1280,7 @@ S.meName=n;
 var room=String(Math.floor(100000+Math.random()*900000));
 resetForRoom("online",room,true);
 S.hostId=S.meId;
-S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,lastSeen:Date.now()}];
+S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,lastSeen:Date.now(),color:AV_COLORS[0]}];
 connectBrokers();renderAll();
 toast("房间建好了，把房间号发给朋友");
 };
@@ -1192,7 +1290,7 @@ var code=$("joincode").value.trim();
 if(!/^\d{6}$/.test(code)){toast("房间号是 6 位数字");$("joincode").focus();return;}
 S.meName=n;
 resetForRoom("online",code,false);
-S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false}];
+S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,color:AV_COLORS[0]}];
 connectBrokers();renderAll();
 $("lobby-tip").textContent="正在进入房间…如果一直进不去，确认房主已建房且房间号没错";
 };
@@ -1201,9 +1299,9 @@ var n=getName();if(!n)return;
 S.meName=n;
 resetForRoom("single","",true);
 S.hostId=S.meId;
-S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false}];
+S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,color:AV_COLORS[0]}];
 BOT_NAMES.forEach(function(bn,i){
-S.players.push({id:"bot"+i,name:bn,score:0,online:true,bot:true,correct:false});
+S.players.push({id:"bot"+i,name:bn,score:0,online:true,bot:true,correct:false,color:AV_COLORS[(i+1)%AV_COLORS.length]});
 });
 renderAll();
 };
