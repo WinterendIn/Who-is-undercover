@@ -1,0 +1,1400 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>真心话大冒险</title>
+<meta property="og:title" content="真心话大冒险">
+<meta property="og:description" content="转盘选人，真心话还是大冒险？不用下载登录注册，输房间号就能和朋友一起玩。">
+<meta property="og:image" content="https://winterendin.github.io/Who-is-undercover/zhenxinhua/cover.jpg">
+<meta property="og:url" content="https://winterendin.github.io/Who-is-undercover/zhenxinhua/">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<style>
+:root{
+--bg:#fdf3e7; --card:#ffffff; --ink:#33241f; --sub:#8a6f63; --line:#f0ddc8;
+--coral:#ff5a5f; --sun:#ffb703; --teal:#00a896; --blue:#4361ee; --purple:#7b5ea7; --pink:#ef476f;
+--bubble-me:#ff5a5f; --bubble-other:#ffffff; --shadow:0 3px 0 rgba(51,36,31,.9);
+}
+@media (prefers-color-scheme:dark){
+:root{--bg:#221a24;--card:#322636;--ink:#fdf0e6;--sub:#c4a9b8;--line:#4d3a52;
+--bubble-me:#d64550;--bubble-other:#3e2f45;--shadow:0 3px 0 rgba(0,0,0,.7)}
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+background:var(--bg);color:var(--ink);min-height:100vh;
+background-image:radial-gradient(var(--line) 1.4px,transparent 1.4px);
+background-size:22px 22px;
+padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+.wrap{max-width:720px;margin:0 auto;padding:14px 14px 30px}
+h1.title{font-family:"ZCOOL KuaiLe","PingFang SC","Microsoft YaHei",sans-serif;
+font-size:50px;margin:12px 0 2px;text-align:center;letter-spacing:3px;line-height:1.15}
+h1.title .c1{color:var(--coral)}h1.title .c2{color:#e8890c}h1.title .c3{color:var(--pink)}
+h1.title .c4{color:var(--teal)}h1.title .c5{color:var(--blue)}h1.title .c6{color:var(--purple)}
+.tagline{text-align:center;color:var(--sub);margin:0 0 16px;font-size:15px}
+.card{background:var(--card);border:2px solid var(--ink);border-radius:18px;
+box-shadow:var(--shadow);padding:16px;margin:0 0 14px}
+label.lab{display:block;font-size:14px;color:var(--sub);margin:10px 0 6px;font-weight:600}
+input[type=text],input[type=tel],textarea,select{
+width:100%;min-height:46px;padding:10px 12px;font-size:17px;color:var(--ink);
+background:var(--card);border:2px solid var(--line);border-radius:12px;outline:none;font-family:inherit}
+input:focus,textarea:focus{border-color:var(--coral)}
+button{font-family:inherit;cursor:pointer;border:2px solid var(--ink);border-radius:14px;
+background:var(--card);color:var(--ink);font-size:16px;font-weight:700;min-height:46px;
+padding:10px 16px;box-shadow:var(--shadow);transition:transform .05s}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(51,36,31,.9)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.btn-main{background:var(--coral);color:#fff;width:100%;font-size:19px;padding:13px}
+.btn-blue{background:var(--blue);color:#fff;width:100%;font-size:18px;padding:12px}
+.btn-sun{background:var(--sun);color:#4a3200;width:100%;font-size:18px;padding:12px}
+.btn-teal{background:var(--teal);color:#fff}
+.btn-ghost{box-shadow:none;border-color:var(--line);font-weight:600}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.or{text-align:center;color:var(--sub);margin:14px 0 4px;font-size:14px}
+.howto{font-size:15px;line-height:1.75}
+.howto b{color:var(--coral)}
+.footer{text-align:center;color:var(--sub);font-size:13px;line-height:1.8;margin-top:8px}
+.footer button{min-height:38px;padding:6px 14px;font-size:14px;margin-bottom:6px}
+.hidden{display:none!important}
+.roomcode{font-size:40px;font-weight:800;letter-spacing:8px;text-align:center;margin:4px 0}
+.roomcode small{display:block;font-size:14px;letter-spacing:0;color:var(--sub);font-weight:600}
+.plist{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.pchip{display:flex;align-items:center;gap:8px;border:2px solid var(--line);border-radius:999px;
+padding:5px 12px 5px 5px;background:var(--card);font-weight:600;font-size:15px;min-height:46px}
+.pchip.off{opacity:.45}
+.pchip.pickable{cursor:pointer;border-color:var(--coral)}
+.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+color:#fff;font-weight:800;font-size:16px;flex:none;border:2px solid var(--ink)}
+.badge{font-size:12px;background:var(--sun);color:#4a3200;border-radius:6px;padding:1px 6px;font-weight:800}
+.badge.cur{background:var(--coral);color:#fff}
+.seg{display:flex;gap:8px;margin:6px 0 2px;flex-wrap:wrap}
+.seg button{flex:1;box-shadow:none;border-color:var(--line);min-width:86px}
+.seg button.on{background:var(--coral);color:#fff;border-color:var(--ink)}
+.netdot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#bbb;vertical-align:middle;margin-right:5px}
+.netdot.on{background:var(--teal)}
+.netline{text-align:center;color:var(--sub);font-size:13px;margin:6px 0}
+/* game */
+.topbar{display:flex;align-items:center;gap:10px;margin:2px 0 10px;flex-wrap:wrap}
+.roundinfo{font-weight:800;font-size:16px}
+.timerwrap{flex:1;min-width:110px;height:16px;border:2px solid var(--ink);border-radius:999px;overflow:hidden;background:var(--card)}
+.timerbar{height:100%;background:var(--teal);width:100%;transition:width .25s linear}
+.timerbar.low{background:var(--coral)}
+.timernum{font-weight:800;font-size:17px;min-width:52px;text-align:right}
+.timernum.low{color:var(--coral)}
+/* 围圈座位 */
+.stage{position:relative;height:296px;margin:2px 0 4px}
+.stage .ring{position:absolute;left:50%;top:50%;width:232px;height:232px;transform:translate(-50%,-50%);
+border:3px dashed var(--line);border-radius:50%}
+.stage .center{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;width:170px;z-index:2}
+.stage .center .big{font-family:"ZCOOL KuaiLe","PingFang SC",sans-serif;font-size:30px;line-height:1.25}
+.stage .center .sub{color:var(--sub);font-size:14px;font-weight:700;margin-top:4px;line-height:1.5}
+.seat{position:absolute;transform:translate(-50%,-50%);text-align:center;width:90px;z-index:3;transition:transform .15s}
+.seat .avatar{width:52px;height:52px;font-size:22px;margin:0 auto;border-width:3px}
+.seat .nm{font-size:13px;font-weight:800;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+background:var(--card);border:2px solid var(--line);border-radius:999px;padding:1px 7px;display:inline-block;max-width:90px}
+.seat.off{opacity:.4}
+.seat.hot{transform:translate(-50%,-50%) scale(1.22);z-index:5}
+.seat.hot .avatar{border-color:var(--sun);box-shadow:0 0 0 4px var(--sun)}
+.seat.cur{transform:translate(-50%,-50%) scale(1.14);z-index:4}
+.seat.cur .avatar{border-color:var(--coral);box-shadow:0 0 0 4px var(--coral)}
+.seat.cur .nm{border-color:var(--coral);color:var(--coral)}
+.seat .crown{position:absolute;top:-14px;left:50%;transform:translateX(-50%);font-size:19px}
+/* 抽题卡 */
+.action{text-align:center}
+.action .prompt{font-size:19px;font-weight:800;line-height:1.6;margin:2px 0 12px}
+.action .prompt .who{color:var(--coral)}
+.pickrow{display:flex;gap:12px}
+.pickbtn{flex:1;padding:20px 8px;font-size:23px;border-radius:18px;line-height:1.35}
+.pickbtn small{display:block;font-size:14px;font-weight:600;opacity:.85;margin-top:4px}
+.pickbtn.truth{background:var(--pink);color:#fff}
+.pickbtn.dare{background:var(--blue);color:#fff}
+.qcard{perspective:900px;margin:4px auto 14px;max-width:460px;position:relative}
+.qcard .inner{border:3px solid var(--ink);border-radius:20px;padding:20px 18px 16px;min-height:132px;
+display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+box-shadow:var(--shadow);background:var(--card)}
+.qcard.truth .inner{background:linear-gradient(150deg,#fff0f4,#ffe0ea);color:#5c1530}
+.qcard.dare .inner{background:linear-gradient(150deg,#e8eeff,#d6e2ff);color:#16265c}
+@media (prefers-color-scheme:dark){
+.qcard.truth .inner{background:linear-gradient(150deg,#4a2233,#5c2740);color:#ffe3ec}
+.qcard.dare .inner{background:linear-gradient(150deg,#26315c,#2f3d75);color:#e2eaff}
+}
+.qcard.flip .inner{animation:flipin .65s ease}
+@keyframes flipin{0%{transform:rotateY(90deg) scale(.92);opacity:.2}100%{transform:rotateY(0) scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.qcard.flip .inner{animation:none}.seat{transition:none}}
+.qcard .kind{font-size:14px;font-weight:800;letter-spacing:3px;opacity:.75}
+.qcard .q{font-size:23px;font-weight:800;line-height:1.55}
+.qcard .lv{font-size:13px;font-weight:700;opacity:.7}
+.likes{font-size:16px;font-weight:800;color:var(--pink);min-height:24px;margin:2px 0 10px}
+.cheerrow{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0 0 12px}
+.cheerrow button{font-size:22px;min-width:52px;min-height:50px;padding:6px 10px;border-radius:999px}
+.floatemo{position:absolute;font-size:30px;pointer-events:none;z-index:9;animation:floatup 1.6s ease-out forwards}
+@keyframes floatup{0%{transform:translateY(0) scale(.7);opacity:0}18%{opacity:1}100%{transform:translateY(-130px) scale(1.25) rotate(10deg);opacity:0}}
+.penalty{border:2px dashed var(--coral);border-radius:14px;padding:12px 14px;font-size:18px;font-weight:800;
+color:var(--coral);margin:0 0 14px;line-height:1.55}
+.stats{display:flex;flex-wrap:wrap;gap:8px}
+.stat{display:flex;align-items:center;gap:7px;border:2px solid var(--line);border-radius:12px;padding:5px 11px 5px 5px;font-size:14px;font-weight:700}
+.stat .avatar{width:30px;height:30px;font-size:14px}
+.stat small{color:var(--sub);font-weight:600}
+/* chat */
+.chatboard{background:var(--card);border:2px solid var(--ink);border-radius:18px;box-shadow:var(--shadow);
+height:250px;overflow-y:auto;padding:12px;margin-top:12px}
+.msgrow{display:flex;gap:8px;margin:0 0 12px;align-items:flex-start;max-width:90%}
+.msgrow.me{margin-left:auto;flex-direction:row-reverse}
+.msgrow .avatar{width:38px;height:38px;font-size:17px;margin-top:1px}
+.msgcol{display:flex;flex-direction:column;min-width:0}
+.msgrow.me .msgcol{align-items:flex-end}
+.msgrow .who{font-size:12px;color:var(--sub);margin:0 4px 3px;font-weight:700}
+.msgrow.me .who{text-align:right}
+.msgrow .bub{padding:8px 13px;border-radius:16px;border-top-left-radius:5px;font-size:16px;line-height:1.45;word-break:break-word;
+border:2px solid var(--line);background:var(--bubble-other);width:fit-content;max-width:100%}
+.msgrow.me .bub{background:var(--bubble-me);color:#fff;border-color:var(--bubble-me);
+border-top-left-radius:16px;border-top-right-radius:5px}
+.msgrow.sys{max-width:100%;justify-content:center;margin:8px auto}
+.msgrow.sys .bub{background:transparent;border:none;color:var(--sub);font-size:14px;text-align:center;font-weight:700;padding:2px 8px}
+.msgrow.sys.good .bub{color:var(--teal);font-size:15px}
+.msgrow .pend{font-size:11px;color:var(--sub);margin-top:2px}
+.emojir{display:flex;gap:2px;margin:10px 0 0;flex-wrap:wrap}
+.emojir button{border:none;box-shadow:none;background:transparent;font-size:25px;min-height:42px;min-width:40px;padding:4px 2px}
+.stickbottom{position:sticky;bottom:0;background:var(--bg);padding:2px 0 calc(6px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:20}
+.inputbar{display:flex;gap:9px;margin-top:8px}
+.inputbar input{flex:1}
+.inputbar button{background:var(--coral);color:#fff;padding:10px 22px;flex:none}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(40,20,25,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:18px}
+.sheet{background:var(--card);border:3px solid var(--ink);border-radius:20px;box-shadow:var(--shadow);
+max-width:520px;width:100%;padding:20px;max-height:88vh;overflow-y:auto}
+.sheet h2{margin:0 0 6px;font-size:24px;text-align:center}
+.sheet .sub{text-align:center;color:var(--sub);margin:0 0 14px;line-height:1.6}
+.rank{width:100%;border-collapse:collapse;font-size:16px;margin:8px 0}
+.rank td{padding:9px 6px;border-bottom:1px solid var(--line)}
+.rank .avatar{display:inline-flex;width:26px;height:26px;font-size:13px;vertical-align:-7px;margin-right:7px;border-width:1.5px}
+.rank .pts{text-align:right;font-weight:800;color:var(--coral)}
+.toast{position:fixed;left:50%;bottom:calc(84px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+transform:translateX(-50%);background:var(--ink);color:var(--card);padding:11px 20px;border-radius:999px;
+font-weight:700;z-index:80;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:90vw;text-align:center}
+.banner{background:#fff3cd;color:#664d03;border:2px solid #e6c34a;border-radius:12px;padding:9px 13px;
+text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
+@media (prefers-color-scheme:dark){.banner{background:#4a3d10;color:#ffe9a8}}
+@media (max-width:480px){h1.title{font-size:42px}.chatboard{height:220px}.roomcode{font-size:34px}
+.stage{height:252px}.stage .ring{width:196px;height:196px}.qcard .q{font-size:21px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ===== 首页 ===== -->
+<section id="scr-home">
+<h1 class="title"><span class="c1">真</span><span class="c2">心</span><span class="c3">话</span><span class="c4">大</span><span class="c5">冒</span><span class="c6">险</span></h1>
+<p class="tagline">转盘转到谁，谁就来选：说真心话，还是去大冒险？</p>
+
+<div class="card">
+<label class="lab" for="nickname">你的昵称</label>
+<input type="text" id="nickname" maxlength="10" placeholder="比如：小明" autocomplete="off">
+<div style="height:14px"></div>
+<button class="btn-main" id="btn-create">创建房间（当房主）</button>
+<div class="or">— 或者输入朋友给的房间号 —</div>
+<label class="lab" for="joincode">6 位房间号</label>
+<div class="row">
+<input type="tel" id="joincode" maxlength="6" inputmode="numeric" placeholder="如 406525" autocomplete="off">
+<button class="btn-blue" id="btn-join" style="flex:0 0 118px">加入房间</button>
+</div>
+<div style="height:14px"></div>
+<button class="btn-sun" id="btn-single">单机练习（和电脑玩）</button>
+<p class="netline" id="home-net"></p>
+</div>
+
+<div class="card howto">
+<b>怎么玩</b><br>
+1. 大家围成一圈，转盘随机选出本轮玩家（也可以轮流或房主指定）。<br>
+2. 被选中的人选 <b>真心话</b> 回答问题，或选 <b>大冒险</b> 完成任务，抽题卡翻开就是题目。<br>
+3. 每轮可以换一题；实在不想做可以跳过，但要接受一个随机小惩罚。<br>
+4. 其他人可以点赞起哄、聊天发消息，气氛拉满再进入下一轮。<br>
+不用下载、不用登录注册，把房间号发到群里就能一起玩（2–12 人）。
+</div>
+
+<div class="footer">
+<button class="btn-ghost" id="btn-feedback-home">意见反馈</button><br>
+创作者：winter<br>本游戏版权归 winter 唯一所有
+</div>
+</section>
+
+<!-- ===== 大厅 ===== -->
+<section id="scr-lobby" class="hidden">
+<div class="banner hidden" id="reconnect-banner-lobby">连接有点慢，正在重连…别关页面</div>
+<div class="card">
+<div class="roomcode" id="lobby-code"></div>
+<p class="netline"><span class="netdot" id="net-dot-lobby"></span><span id="net-text-lobby"></span></p>
+<label class="lab">已入座玩家 <span id="lobby-count"></span></label>
+<div class="plist" id="lobby-players"></div>
+<label class="lab">题目尺度（房主可选）</label>
+<div class="seg" id="seg-level">
+<button data-v="easy">轻松</button>
+<button data-v="friend">朋友局</button>
+<button data-v="spicy">刺激一点</button>
+</div>
+<label class="lab">选人方式</label>
+<div class="seg" id="seg-pick">
+<button data-v="random">转盘随机</button>
+<button data-v="rotate">轮流来</button>
+<button data-v="host">房主指定</button>
+</div>
+<label class="lab">答题计时</label>
+<div class="seg" id="seg-time">
+<button data-v="0">不限时</button>
+<button data-v="60">60 秒</button>
+<button data-v="90">90 秒</button>
+</div>
+<div style="height:14px"></div>
+<button class="btn-main" id="btn-start">开始游戏</button>
+<p class="netline" id="lobby-tip"></p>
+<div class="row" style="margin-top:8px">
+<button class="btn-ghost" id="btn-copy-invite">复制邀请</button>
+<button class="btn-ghost" id="btn-leave-lobby">离开房间</button>
+</div>
+</div>
+<div class="footer">
+<button class="btn-ghost" id="btn-feedback-lobby">意见反馈</button><br>
+创作者：winter · 本游戏版权归 winter 唯一所有
+</div>
+</section>
+
+<!-- ===== 游戏 ===== -->
+<section id="scr-game" class="hidden">
+<div class="banner hidden" id="reconnect-banner">连接有点慢，正在重连…别关页面</div>
+<div class="topbar">
+<span class="roundinfo" id="round-info">第 1 轮</span>
+<div class="timerwrap"><div class="timerbar" id="timer-bar"></div></div>
+<span class="timernum" id="timer-num">--</span>
+<button class="btn-ghost" id="btn-quit-game" style="min-height:40px;padding:6px 13px">退出</button>
+</div>
+
+<div class="card" style="padding:8px 10px 4px">
+<div class="stage" id="stage">
+<div class="ring"></div>
+<div class="center"><div class="big" id="stage-big">准备</div><div class="sub" id="stage-sub"></div></div>
+<div id="seats"></div>
+</div>
+</div>
+
+<div class="card action" id="action-card"></div>
+
+<div class="card" style="padding:12px 14px">
+<label class="lab" style="margin-top:0">战绩（被抽 / 完成 / 跳过）</label>
+<div class="stats" id="stats"></div>
+</div>
+
+<div class="chatboard" id="chatboard"></div>
+<div class="stickbottom">
+<div class="emojir" id="emojir"></div>
+<div class="inputbar">
+<input type="text" id="chat-input" maxlength="120" placeholder="说点什么，起个哄…" autocomplete="off">
+<button id="btn-send">发送</button>
+</div>
+</div>
+<div class="row" style="margin-top:8px">
+<button class="btn-ghost" id="btn-feedback-game" style="min-height:40px">意见反馈</button>
+<button class="btn-ghost" id="btn-end-game" style="min-height:40px">结束整局</button>
+</div>
+<p class="netline"><span class="netdot" id="net-dot-game"></span><span id="net-text-game"></span></p>
+</section>
+</div>
+
+<!-- ===== 结算 ===== -->
+<div class="modal hidden" id="modal-result">
+<div class="sheet">
+<h2 id="result-title">游戏结束</h2>
+<p class="sub" id="result-sub"></p>
+<table class="rank" id="result-rank"></table>
+<div class="row" id="result-btns" style="margin-top:14px"></div>
+</div>
+</div>
+
+<!-- ===== 反馈 ===== -->
+<div class="modal hidden" id="modal-feedback">
+<div class="sheet">
+<h2>意见反馈</h2>
+<p class="sub">修改建议、新功能想法、遇到的问题，都可以告诉 winter。</p>
+<label class="lab" for="fb-type">类型</label>
+<select id="fb-type">
+<option>修改建议</option>
+<option>新功能</option>
+<option>问题反馈</option>
+<option>其他</option>
+</select>
+<label class="lab" for="fb-text">内容</label>
+<textarea id="fb-text" rows="4" maxlength="500" placeholder="写下你的想法…"></textarea>
+<div style="height:14px"></div>
+<button class="btn-main" id="fb-send">提交反馈</button>
+<div class="row" style="margin-top:10px">
+<button class="btn-ghost" id="fb-copy">复制到群里发</button>
+<button class="btn-ghost" id="fb-close">关闭</button>
+</div>
+</div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script>
+/* ================= 题库（轻松 / 朋友 / 刺激） ================= */
+var TRUTH={
+easy:[
+"你最近一次开怀大笑是因为什么？","你小时候最喜欢的零食是什么？","你手机里最常用的表情包是哪一个？",
+"如果明天放假一天，你最想做什么？","你最拿手的一道菜是什么？","你最近单曲循环的歌是哪首？",
+"你养过或最想养的宠物是什么？","你最喜欢的季节和原因？","你有什么别人不知道的小技能？",
+"你上一次熬夜是为了什么？","你最喜欢的一部电影是什么？","你喝奶茶必点的口味是什么？",
+"你小时候的梦想职业是什么？","你最怕的一种小动物是什么？","你最近买过最满意的东西是什么？",
+"你起床后做的第一件事是什么？","你最喜欢的城市是哪里，为什么？","你有什么坚持了很久的习惯？",
+"你最近学会的一件新事是什么？","你最喜欢吃的水果是什么？","如果能拥有一种超能力，你选什么？",
+"你最常点的外卖是什么？","你睡觉前一定要做的事是什么？","你最喜欢的运动是什么？",
+"你手机相册里最近一张照片拍的是什么？","你小时候最怕什么？","你最想去旅行的地方是哪里？",
+"你有什么口头禅？","你最喜欢的动画片是什么？","你最近一次运动是什么时候，做了什么？",
+"你最喜欢的节日是什么，怎么过？","你有什么收集癖？","你洗澡时喜欢唱歌吗，唱什么？",
+"你最难忘的一次生日是怎么过的？","你最近看的一本书或剧是什么？","你觉得自己最像哪种动物，为什么？",
+"你最喜欢的火锅蘸料配方是什么？","你有什么一吃就停不下来的食物？"
+],
+friend:[
+"你做过最糗的一件事是什么？","你最近一次撒谎是因为什么？","你手机里最舍不得删的照片是什么？",
+"你曾经暗恋过谁吗？可以只说特征不说名字","你在朋友面前和在家人面前最大的不同是什么？",
+"你最想改掉自己的哪个毛病？","你做过最冲动的一次消费是什么？","你最近一次哭是因为什么？",
+"在场的人里，你觉得谁最靠谱，为什么？","你曾经偷偷羡慕过在场的谁？羡慕什么？",
+"你有什么事一直想做但不敢做？","你最害怕失去什么？","你和好朋友吵过最凶的一次是因为什么？",
+"你曾经装病逃过课或逃过班吗？","你最不想让爸妈知道的一件事是什么？",
+"如果可以重来，你最想改变过去的哪个决定？","你觉得自己最大的优点和缺点各是什么？",
+"你最近一次心动是什么时候，因为什么？","你在群里潜水时最喜欢看什么话题？",
+"你曾经给谁发过消息又撤回，发的什么？","你最丢脸的一次出糗经历是什么？",
+"你有什么秘密技能从来没在朋友面前展示过？","你上一次说对不起是跟谁，因为什么？",
+"你觉得在场谁的笑点最低？举个例子","你曾经误会过在场的谁？","你最想和在场的谁交换一天生活，为什么？",
+"你做过最勇敢的一件事是什么？","你有什么一直没说出口的感谢，想对谁说？",
+"你最近的烦恼是什么？","你曾经因为什么事被老师或领导批评？","你最讨厌别人对你做什么？",
+"你的初恋是在什么时候？","你曾经偷吃过室友或家人的什么东西？","你最想删掉的一段黑历史是什么？",
+"你觉得自己谈恋爱时最大的毛病是什么？","你曾经追星追得最疯狂的一次是什么样？",
+"你有没有偷偷看过别人的手机？看到了什么？","你最想对十年前的自己说什么？",
+"你在朋友圈发过又删掉的内容是什么？","你曾经因为游戏或追剧耽误过什么正事？"
+],
+spicy:[
+"你最近一次心跳加速是因为谁或什么事？","你觉得在场谁最有魅力，为什么？",
+"你谈过几次恋爱？最难忘的是哪一次？","你理想中的约会是什么样的？",
+"你曾经对在场的某个人有过好感吗？","你收到过最心动的礼物是什么，是谁送的？",
+"你最想和喜欢的人一起做的一件事是什么？","你被表白过几次？最特别的一次是什么样？",
+"你表白失败过吗？当时是什么情况？","你觉得自己是主动型还是被动型？举个例子",
+"你手机里和谁的聊天记录最长？","你曾经深夜给谁打过电话，聊了什么？",
+"你最难忘的一个拥抱或牵手是什么时候？","你吃醋时是什么样子？举个例子",
+"你觉得异地恋能坚持吗？你经历过吗？","你最想删掉和谁的聊天记录，为什么？",
+"你曾经偷偷关注过谁的动态很久？","你理想型的三个关键词是什么？",
+"你做过最浪漫的一件事是什么？","你收到过最尴尬的表白是什么样？",
+"你觉得在场谁最会撩人？","你曾经因为喜欢一个人做过什么傻事？",
+"你最怕在喜欢的人面前出什么糗？","你和前任现在还有联系吗？",
+"你曾经在酒后说过什么真心话？","你觉得一见钟情靠谱吗？你经历过吗？",
+"你最想问在场某个人一个什么问题？现在就问","你曾经暗恋一个人最长多久？",
+"你觉得自己哪一点最吸引人？","如果今晚必须选一个人一起去旅行，你选谁，为什么？"
+]};
+var DARE={
+easy:[
+"学一种动物叫三声，让大家猜是什么","用方言说一句绕口令","做十个深蹲，边做边数数",
+"模仿一个表情包的表情保持五秒","唱一句你最喜欢的歌","用手比划一个词让大家猜，不许出声",
+"学猫走路绕大家走一圈","对着镜头做三个搞怪表情","用屁股写自己的名字（比划即可）",
+"学机器人说话说三句话","单脚站立十秒不许晃","模仿新闻主播播报今天的天气",
+"用三种不同的笑声各笑一次","跳一段即兴舞蹈十秒","学婴儿说话说一句话",
+"把舌头卷起来给大家看，做不到就做鬼脸","模仿一个你喜欢的动画角色说话",
+"用手影比划一只小狗","闭着眼睛原地转三圈再走直线","学企鹅走路走十步",
+"用鼻子哼一首歌让大家猜","做一个瑜伽姿势保持十秒","模仿老师上课点名的样子",
+"学鸭子叫并走路十秒","用夸张的语气朗读一句广告词","比划一个成语让大家猜",
+"学猴子挠头蹦三下","对着墙壁深情表白十秒","模仿打呼噜的声音十秒",
+"用左手写自己的名字给大家看","学小鸡啄米的样子十秒","做十个开合跳",
+"模仿一个明星的经典台词","用手指在空中画一个爱心并送给大家","学老人走路走一圈",
+"模仿洗澡时唱歌的样子唱一句","学青蛙跳五下","用播音腔介绍你自己"
+],
+friend:[
+"给最近联系人发一句「我想你了」并截图给大家看（可先说明是游戏）","模仿在场一个人的说话方式一分钟",
+"打开手机相册，展示最近的第五张照片并讲讲来历","学在场一个人走路的样子让大家猜是谁",
+"用撒娇的语气说三句话","把朋友圈背景换成搞怪自拍保持到游戏结束",
+"给通讯录里随机一个人打电话说一句祝福（开免提）","模仿你爸妈生气时的样子",
+"用rap的节奏介绍在场的每一个人","闭眼摸一个人的手，猜是谁",
+"学偶像剧男主/女主说一句告白台词","把鞋带解开用脚趾夹一支笔写字",
+"模仿你喝醉酒的样子演三十秒","对在场的每个人说一句夸奖的话",
+"用方言讲一个冷笑话","学网红直播带货卖你手边的一样东西",
+"把头发扎成冲天辫保持三轮","模仿你上班/上课迟到被抓的样子",
+"用哭腔朗读一段聊天记录","学街舞动作即兴跳十五秒",
+"给在场一个人按摩肩膀一分钟","模仿小动物求食的样子向大家讨吃的",
+"用新闻联播腔调播报一件你今天做的事","闭眼吃一口大家喂的东西并猜是什么",
+"学你偶像的招牌动作并喊出口号","把袜子套在手上演一出木偶戏",
+"模仿你妈喊你起床的样子","用三种语言说「我爱你」","学相声演员说一段贯口（随便编）",
+"给在场的人按颜值排个序并说明理由","模仿你打游戏输了时的样子",
+"用哄小孩的语气哄大家睡觉","学猫叫并蹭一蹭旁边的人（隔空也可以）",
+"把手机铃声换成土味歌曲保持到游戏结束","模仿健身教练带大家做一组动作",
+"用表白的语气对一杯水说情话","学你小时候哭闹要玩具的样子",
+"即兴编一首四句的打油诗夸在场的人","模仿导游介绍你所在的房间"
+],
+spicy:[
+"深情地看着在场一个人十秒不许笑","用最撩人的语气说一句「晚安」",
+"模仿偶像剧壁咚的姿势（对墙壁即可）","给在场你觉得最有魅力的人一个飞吻",
+"用撒娇加生气的语气说「你为什么不回我消息」","学霸道总裁说三句经典台词",
+"对着镜头wink并比心，录下来发到群里","模仿心动时小鹿乱撞的样子演出来",
+"用情歌的旋律唱一句你现编的表白","给喜欢的人发一句「在吗」并展示回复（没有就发给在场的人）",
+"学小女生/小男生害羞的样子说一句话","用最温柔的声音哄在场一个人睡觉",
+"模仿求婚的单膝跪地姿势并说一句求婚词","对在场的每个人抛一个媚眼",
+"学电影里的慢动作回眸一笑","用气泡音/御姐音说三句话",
+"模仿你第一次约会紧张的样子","给在场一个人写一句情话并当众读出来",
+"学偶像剧女主/男主哭戏演三十秒","用撩人的眼神看镜头保持五秒",
+"模仿酒吧驻唱深情唱一首情歌副歌","对旁边的人说一句土味情话",
+"学韩剧男主/女主的经典告白姿势","用撒娇的语气求在场一个人喂你吃东西",
+"模仿你吃醋时的样子演出来","给在场的人按心动程度排个序（可以只排前三）",
+"学网红拍一条撩人短视频的动作","用最深情的语气朗读一句歌词",
+"模仿初恋时牵手紧张的样子","对大家比一个大爱心并说一句甜言蜜语"
+]};
+var PENALTIES=[
+"学小狗叫三声","做十个俯卧撑（做不到就做深蹲）","唱一句《小星星》","模仿大猩猩捶胸五秒",
+"用方言说「我错了」三遍","原地转五圈","做鬼脸保持十秒让大家拍照","学青蛙跳五下",
+"对大家鞠躬说「对不起我怂了」","单脚站立二十秒","学鸭子走路绕一圈","用鼻子哼一首歌",
+"模仿机器人走路十步","大声喊三遍「我是怂包」","做十个开合跳","学猫洗脸的样子十秒",
+"用播音腔说「我接受惩罚」","闭眼摸鼻子十次","学企鹅走路十步","即兴跳一段搞怪舞十秒"
+];
+var BOT_ANSWERS={
+truth:["哈哈这个问题……我小时候把邻居家的西瓜当足球踢过，至今难忘 😂","说实话，我最近一次熬夜是追剧追到天亮，第二天直接睡过头",
+"我最大的毛病就是拖延，deadline 才是我的生产力","我手机里全是吃的照片，相册就是菜单",
+"我最糗的一次是把老师叫成了妈，全班笑疯了","我的梦想是环游世界，先从吃遍全国开始",
+"我撒过最大的谎是说自己在路上，其实刚起床","我最怕的动物是蟑螂，看到就原地起飞"],
+dare:["看好了啊，我开始表演了！（认真做完）怎么样，满分吧 🎉","这个我拿手！三、二、一，表演完毕，大家鼓掌 👏",
+"有点害羞但我拼了！做完了，不许笑我 😂","来来来，睁大眼睛看，我只表演一次！完成 ✅",
+"哈哈哈我自己都笑了，但我做完了！","为了游戏我豁出去了，表演结束，求放过 🙈"]};
+var LEVEL_NAME={easy:"轻松",friend:"朋友局",spicy:"刺激一点"};
+function levelsFor(setting){
+if(setting==="easy")return["easy"];
+if(setting==="spicy")return["easy","friend","spicy"];
+return["easy","friend"];
+}
+
+/* ================= 状态 ================= */
+var $=function(id){return document.getElementById(id);};
+var AV_COLORS=["#ff5a5f","#4361ee","#00a896","#e8890c","#7b5ea7","#ef476f","#118ab2","#06d6a0","#9b5de5","#f15bb5","#00bbf9","#8ac926"];
+var EMOJIS=["😀","😂","👍","👏","🎉","😱","❤️","🔥"];
+var CHEERS=["👏","😂","🔥","❤️","🎉","😱"];
+var BOT_NAMES=["电脑小真","电脑阿冒","电脑小险"];
+var BROKERS=["wss://broker-cn.emqx.io:8084/mqtt","wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"];
+var PHASES=["lobby","picking","spinning","choose","card","roundEnd","finished"];
+
+var S=null;
+function newState(){
+return {mode:"online",room:"",meId:"p"+Math.random().toString(36).slice(2,10),meName:"",
+isHost:false,hostId:null,phase:"home",players:[],
+settings:{level:"friend",pick:"random",time:0},
+round:0,gameId:0,currentId:null,lastId:null,rotateIdx:-1,
+choice:null,card:null,swapUsed:false,likes:0,penalty:null,note:"",
+spinEndsAt:0,endsAt:0,duration:0,used:{truth:[],dare:[]},
+messages:[],lastHostAt:0,joined:false,pendingChats:{},localLobby:false};
+}
+S=newState();
+var msgCounter=0, seenIds={}, botTimers=[];
+function uid(){return S.meId+"-"+(++msgCounter)+"-"+Math.random().toString(36).slice(2,7);}
+function me(){return S.players.filter(function(p){return p.id===S.meId;})[0];}
+function playerById(id){return S.players.filter(function(p){return p.id===id;})[0];}
+function current(){return playerById(S.currentId);}
+function isCurrent(){return S.currentId===S.meId;}
+function toast(t){var el=$("toast");el.textContent=t;el.classList.remove("hidden");
+clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.add("hidden");},2600);}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
+return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function validColor(c){return /^#[0-9a-f]{6}$/i.test(c||"")?c:null;}
+function num(v,lo,hi){var n=Number(v);if(!isFinite(n))n=0;return Math.max(lo,Math.min(hi,n));}
+function str(v,max){return String(v==null?"":v).slice(0,max||60);}
+function hashStr(s){var h=0;s=String(s||"");for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h;}
+function colorForId(id,name){
+for(var i=0;i<S.players.length;i++){var p=S.players[i];
+if(p.id===id)return validColor(p.color)||AV_COLORS[i%AV_COLORS.length];}
+return AV_COLORS[hashStr(id||name)%AV_COLORS.length];
+}
+function initialOf(name){var t=String(name||"").trim();return t?Array.from(t)[0]:"?";}
+function nextAvColor(){
+var used={};S.players.forEach(function(p){if(p.color)used[p.color]=1;});
+for(var i=0;i<AV_COLORS.length;i++)if(!used[AV_COLORS[i]])return AV_COLORS[i];
+return AV_COLORS[S.players.length%AV_COLORS.length];
+}
+function clearBotTimers(){botTimers.forEach(clearTimeout);botTimers=[];}
+function botLater(fn,ms){botTimers.push(setTimeout(fn,ms));}
+
+/* ================= MQTT 双通道 ================= */
+var clients=[], outQueue=[];
+function topic(){return "winter/zhenxinhua/"+S.room+"/msg";}
+function anyConnected(){return clients.some(function(c){return c.connected;});}
+function connectBrokers(){
+if(typeof mqtt==="undefined"){setTimeout(connectBrokers,1200);return;}
+[0,1].forEach(function(i){addClient(i);});
+setTimeout(function(){if(!anyConnected()&&S.phase!=="home")addClient(2);},9000);
+}
+function addClient(idx){
+if(clients.some(function(c){return c.idx===idx;}))return;
+var entry={idx:idx,connected:false,client:null};
+try{
+entry.client=mqtt.connect(BROKERS[idx],{
+clientId:"zxh_"+S.meId+"_"+idx+"_"+Math.random().toString(36).slice(2,6),
+keepalive:25,reconnectPeriod:2500,connectTimeout:9000,clean:true});
+}catch(e){return;}
+clients.push(entry);
+entry.client.on("connect",function(){
+entry.connected=true;
+entry.client.subscribe(topic(),{qos:0});
+flushQueue();updateNet();
+if(S.isHost)broadcastState();
+else if(S.mode==="online"&&S.room)sendJoin();
+});
+entry.client.on("message",function(t,payload){
+var m;try{m=JSON.parse(payload.toString());}catch(e){return;}
+if(!m||!m.id)return;
+if(seenIds[m.id])return;
+seenIds[m.id]=1;
+if(Object.keys(seenIds).length>4000)seenIds={};
+handleNet(m);
+});
+entry.client.on("close",function(){entry.connected=false;updateNet();});
+entry.client.on("offline",function(){entry.connected=false;updateNet();});
+entry.client.on("error",function(){entry.connected=false;updateNet();});
+}
+function publish(obj,queueIfOffline){
+obj.id=obj.id||uid();obj.from=S.meId;obj.ts=Date.now();
+var payload=JSON.stringify(obj),sent=false;
+clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:0});sent=true;}catch(e){}}});
+if(!sent&&queueIfOffline!==false&&outQueue.length<600)outQueue.push(payload);
+return sent;
+}
+function flushQueue(){
+if(!anyConnected())return;
+var q=outQueue;outQueue=[];
+q.forEach(function(payload){
+clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:0});}catch(e){}}});
+});
+}
+function updateNet(){
+var n=clients.filter(function(c){return c.connected;}).length;
+var txt=S.mode==="single"?"单机练习中":(n?("已连接（"+n+" 条通道）"):"正在连接…网络慢时请稍等");
+[["net-dot-lobby","net-text-lobby"],["net-dot-game","net-text-game"]].forEach(function(pair){
+var dot=$(pair[0]),t=$(pair[1]);
+if(dot)dot.className="netdot"+((n||S.mode==="single")?" on":"");
+if(t)t.textContent=txt;
+});
+}
+function forceReconnect(){
+clients.forEach(function(c){if(!c.connected&&c.client){try{c.client.reconnect();}catch(e){}}});
+if(S.mode==="online"&&S.room&&!S.isHost)sendJoin();
+if(S.isHost&&S.mode==="online")broadcastState();
+}
+document.addEventListener("visibilitychange",function(){if(!document.hidden)forceReconnect();});
+window.addEventListener("online",forceReconnect);
+
+/* ================= 网络消息 ================= */
+function sendJoin(){publish({type:"join",name:S.meName});}
+function handleNet(m){
+if(m.from===S.meId&&m.type!=="msg"&&m.type!=="state")return;
+if(S.isHost)handleHostNet(m);else handleClientNet(m);
+}
+function handleHostNet(m){
+var p=playerById(m.from);
+if(m.type==="join"){
+var name=String(m.name||"玩家").slice(0,10);
+var exist=S.players.filter(function(x){return x.name===name&&!x.bot;})[0];
+if(exist){
+var oldId=exist.id;
+if(oldId!==m.from){
+exist.id=m.from;exist.online=true;exist.lastSeen=Date.now();
+if(S.currentId===oldId)S.currentId=m.from;
+if(S.lastId===oldId)S.lastId=m.from;
+if(S.hostId===oldId)S.hostId=m.from;
+}else{exist.online=true;exist.lastSeen=Date.now();}
+sendSync(m.from);broadcastState();renderAll();return;
+}
+if(S.players.length>=12){publish({type:"full",to:m.from});return;}
+S.players.push(newPlayer(m.from,name,false));
+sysMsg(name+" 入座了");
+sendSync(m.from);broadcastState();renderAll();return;
+}
+if(!p)return;
+p.lastSeen=Date.now();
+if(!p.online){p.online=true;broadcastState();renderAll();}
+if(m.type==="ping")return;
+if(m.type==="syncReq"){sendSync(m.from);return;}
+if(m.type==="chat"){hostChat(p,String(m.text||"").slice(0,120),m.msgId);return;}
+if(m.type==="cheer"){hostCheer(p,String(m.emoji||"👏").slice(0,4));return;}
+if(m.type==="chooseType"){hostChooseType(p,m.choice);return;}
+if(m.type==="swap"){hostSwap(p);return;}
+if(m.type==="done"){hostDone(p);return;}
+if(m.type==="skip"){hostSkip(p);return;}
+if(m.type==="nextReq"){if(S.phase==="roundEnd")hostNextRound();return;}
+if(m.type==="backLobby"){if(S.phase==="finished")hostBackToLobby();return;}
+if(m.type==="againReq"){if(S.phase==="finished")hostStartGame();return;}
+if(m.type==="leave"){
+p.online=false;
+if(S.phase==="lobby")S.players=S.players.filter(function(x){return x.id!==p.id;});
+broadcastState();renderAll();return;
+}
+}
+function newPlayer(id,name,bot){
+return {id:id,name:name,online:true,bot:!!bot,lastSeen:Date.now(),
+color:nextAvColor(),picked:0,done:0,skips:0};
+}
+function handleClientNet(m){
+if(m.type==="full"&&m.to===S.meId){toast("房间已满（最多 12 人）");return;}
+if(m.type==="state"){S.lastHostAt=Date.now();applyState(m.state);return;}
+if(m.type==="sync"&&m.to===S.meId){
+S.lastHostAt=Date.now();
+S.messages=sanMessages(m.messages);
+applyState(m.state);renderMessages(true);return;
+}
+if(m.type==="msg"){S.lastHostAt=Date.now();applyMsg(m.msg);return;}
+}
+function sanMessages(list){
+return (Array.isArray(list)?list:[]).slice(-80).map(function(x){
+return {id:str(x&&x.id,80),kind:["chat","sys","good"].indexOf(x&&x.kind)>=0?x.kind:"sys",
+fromId:str(x&&x.fromId,40),name:str(x&&x.name,10),text:str(x&&x.text,200),
+color:validColor(x&&x.color),cheer:!!(x&&x.cheer)};});
+}
+function sendSync(toId){
+publish({type:"sync",to:toId,messages:S.messages.slice(-80),state:publicState()});
+}
+function publicState(){
+return {phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,
+players:S.players.map(function(p){return {id:p.id,name:p.name,online:p.online,bot:!!p.bot,
+color:validColor(p.color)||colorForId(p.id,p.name),
+picked:p.picked||0,done:p.done||0,skips:p.skips||0};}),
+round:S.round,gameId:S.gameId,currentId:S.currentId,choice:S.choice,
+card:S.card,swapUsed:S.swapUsed,likes:S.likes,penalty:S.penalty,note:S.note,
+spinEndsAt:S.spinEndsAt,endsAt:S.endsAt,duration:S.duration};
+}
+function broadcastState(){
+if(S.mode!=="online"||!S.isHost)return;
+publish({type:"state",state:publicState()},false);
+}
+function applyState(st){
+if(!st||typeof st!=="object")return;
+var inPhase=PHASES.indexOf(st.phase)>=0?st.phase:"lobby";
+if(inPhase!=="finished")S.localLobby=false;
+S.phase=(S.localLobby&&inPhase==="finished")?"lobby":inPhase;
+S.hostId=str(st.hostId,40)||null;
+var lv=["easy","friend","spicy"].indexOf(st.settings&&st.settings.level)>=0?st.settings.level:"friend";
+var pk=["random","rotate","host"].indexOf(st.settings&&st.settings.pick)>=0?st.settings.pick:"random";
+var tm=[0,60,90].indexOf(Number(st.settings&&st.settings.time))>=0?Number(st.settings.time):0;
+S.settings={level:lv,pick:pk,time:tm};
+S.players=(Array.isArray(st.players)?st.players:[]).slice(0,12).map(function(p){
+return {id:str(p&&p.id,40),name:str(p&&p.name,10)||"玩家",online:!!(p&&p.online),
+bot:!!(p&&p.bot),color:validColor(p&&p.color),
+picked:Math.round(num(p&&p.picked,0,999)),done:Math.round(num(p&&p.done,0,999)),
+skips:Math.round(num(p&&p.skips,0,999))};
+}).filter(function(p){return p.id;});
+S.round=Math.round(num(st.round,0,9999));
+S.gameId=Math.round(num(st.gameId,0,999999));
+S.currentId=str(st.currentId,40)||null;
+S.choice=["truth","dare"].indexOf(st.choice)>=0?st.choice:null;
+S.card=st.card&&typeof st.card==="object"?
+{text:str(st.card.text,200),level:["easy","friend","spicy"].indexOf(st.card.level)>=0?st.card.level:"easy"}:null;
+S.swapUsed=!!st.swapUsed;
+S.likes=Math.round(num(st.likes,0,99999));
+S.penalty=st.penalty?str(st.penalty,120):null;
+S.note=str(st.note,120);
+S.spinEndsAt=num(st.spinEndsAt,0,9999999999999);
+S.endsAt=num(st.endsAt,0,9999999999999);
+S.duration=num(st.duration,0,600);
+S.joined=true;
+renderAll();
+}
+
+/* ================= 房主逻辑 ================= */
+function sysMsg(text,kind){
+var msg={id:uid(),kind:kind||"sys",text:text};
+applyMsg(msg);
+if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
+return msg;
+}
+function hostChat(p,text,msgId){
+text=String(text||"").trim().slice(0,120);
+if(!text)return;
+var msg={id:msgId||uid(),kind:"chat",fromId:p.id,name:p.name,text:text,
+color:validColor(p.color)||colorForId(p.id,p.name)};
+applyMsg(msg);
+if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
+}
+function hostCheer(p,emoji){
+if(CHEERS.indexOf(emoji)<0)emoji="👏";
+if(S.phase==="card"||S.phase==="choose")S.likes++;
+var msg={id:uid(),kind:"chat",fromId:p.id,name:p.name,text:emoji,cheer:true,
+color:validColor(p.color)||colorForId(p.id,p.name)};
+applyMsg(msg);
+if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
+broadcastState();renderAll();
+}
+function activePlayers(){return S.players.filter(function(p){return p.online||p.bot;});}
+function hostStartGame(){
+S.players=S.players.filter(function(p){return p.online||p.bot;});
+if(S.players.length<2){toast("至少 2 个人才能开始");hostBackToLobby();return;}
+S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
+S.players.forEach(function(p){p.picked=0;p.done=0;p.skips=0;});
+S.round=0;S.gameId++;S.used={truth:[],dare:[]};S.lastId=null;S.rotateIdx=-1;
+S.messages=[];renderMessages(true);
+sysMsg("游戏开始！转盘转起来 🎡","good");
+hostNextRound();
+}
+function hostNextRound(){
+clearBotTimers();
+S.round++;S.choice=null;S.card=null;S.swapUsed=false;S.likes=0;
+S.penalty=null;S.note="";S.endsAt=0;S.duration=0;
+var act=activePlayers();
+if(act.length<2){hostBackToLobby();toast("人不够了，已返回大厅");return;}
+if(S.settings.pick==="host"){
+S.phase="picking";S.currentId=null;
+broadcastState();renderAll();return;
+}
+var target;
+if(S.settings.pick==="rotate"){
+do{S.rotateIdx=(S.rotateIdx+1)%S.players.length;}
+while(!(S.players[S.rotateIdx].online||S.players[S.rotateIdx].bot));
+target=S.players[S.rotateIdx];
+}else{
+target=act[Math.floor(Math.random()*act.length)];
+if(act.length>2&&target.id===S.lastId&&Math.random()<0.8){
+target=act[Math.floor(Math.random()*act.length)];
+}
+}
+hostSpinTo(target);
+}
+function hostSpinTo(target){
+S.currentId=target.id;S.lastId=target.id;
+target.picked=(target.picked||0)+1;
+S.phase="spinning";S.spinEndsAt=Date.now()+2700;
+broadcastState();renderAll();
+}
+function hostLand(){
+S.phase="choose";
+var c=current();
+sysMsg("🎯 转盘停在 "+(c?c.name:"")+"！选真心话还是大冒险？");
+broadcastState();renderAll();
+scheduleBot();
+}
+function hostPickPlayer(id){
+if(S.phase!=="picking")return;
+var p=playerById(id);
+if(!p||!(p.online||p.bot))return;
+hostSpinTo(p);
+}
+function drawCard(type){
+var bank=type==="truth"?TRUTH:DARE;
+var levels=levelsFor(S.settings.level);
+var pool=[];
+levels.forEach(function(lv){bank[lv].forEach(function(t){pool.push({text:t,level:lv});});});
+var fresh=pool.filter(function(c){return S.used[type].indexOf(c.text)<0;});
+if(fresh.length<5){S.used[type]=[];fresh=pool;}
+var card=fresh[Math.floor(Math.random()*fresh.length)];
+S.used[type].push(card.text);
+return card;
+}
+function hostChooseType(p,choice){
+if(S.phase!=="choose"||p.id!==S.currentId)return;
+if(choice!=="truth"&&choice!=="dare")return;
+S.choice=choice;S.card=drawCard(choice);S.phase="card";
+if(S.settings.time>0){S.duration=S.settings.time;S.endsAt=Date.now()+S.settings.time*1000;}
+sysMsg(p.name+" 选了"+(choice==="truth"?"💗 真心话":"🔥 大冒险"));
+broadcastState();renderAll();
+scheduleBot();
+}
+function hostSwap(p){
+if(S.phase!=="card"||p.id!==S.currentId||S.swapUsed)return;
+S.swapUsed=true;S.card=drawCard(S.choice);
+if(S.settings.time>0){S.endsAt=Date.now()+S.settings.time*1000;}
+sysMsg(p.name+" 换了一题（本轮换题机会用完啦）");
+broadcastState();renderAll();
+scheduleBot();
+}
+function hostDone(p){
+if(S.phase!=="card"||p.id!==S.currentId)return;
+p.done=(p.done||0)+1;
+S.phase="roundEnd";S.note=p.name+" 完成啦！👏";S.endsAt=0;
+sysMsg("✅ "+p.name+" 完成了"+(S.choice==="truth"?"真心话":"大冒险")+"，大家鼓掌！","good");
+broadcastState();renderAll();
+}
+function hostSkip(p){
+if(S.phase!=="card"||p.id!==S.currentId)return;
+p.skips=(p.skips||0)+1;
+S.penalty=PENALTIES[Math.floor(Math.random()*PENALTIES.length)];
+S.phase="roundEnd";S.note=p.name+" 跳过了这题，接受小惩罚！";S.endsAt=0;
+sysMsg("🙈 "+p.name+" 跳过，惩罚是："+S.penalty);
+broadcastState();renderAll();
+}
+function hostEndGame(){
+clearBotTimers();
+S.phase="finished";S.endsAt=0;
+broadcastState();renderAll();
+}
+function hostBackToLobby(){
+clearBotTimers();
+S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
+S.phase="lobby";S.currentId=null;S.choice=null;S.card=null;S.penalty=null;S.note="";S.endsAt=0;
+broadcastState();renderAll();
+}
+function clientBackToLobby(){
+S.localLobby=true;S.phase="lobby";
+$("modal-result").classList.add("hidden");renderResult._key="";
+publish({type:"backLobby"});
+renderAll();
+}
+
+/* ================= 电脑陪玩 ================= */
+function scheduleBot(){
+if(S.mode!=="single")return;
+var c=current();
+if(!c)return;
+if(c.bot&&S.phase==="choose"){
+botLater(function(){
+if(S.phase!=="choose"||!current()||!current().bot)return;
+hostChooseType(current(),Math.random()<0.5?"truth":"dare");
+},1400+Math.random()*900);
+}
+if(c.bot&&S.phase==="card"){
+var bot=c,type=S.choice;
+botLater(function(){
+if(S.phase!=="card"||S.currentId!==bot.id)return;
+var lines=BOT_ANSWERS[type]||BOT_ANSWERS.truth;
+hostChat(bot,lines[Math.floor(Math.random()*lines.length)]);
+},2200+Math.random()*1600);
+botLater(function(){
+if(S.phase!=="card"||S.currentId!==bot.id)return;
+if(Math.random()<0.12)hostSkip(bot);else hostDone(bot);
+},5200+Math.random()*2200);
+}
+if(!c.bot&&S.phase==="card"){
+var bots=S.players.filter(function(p){return p.bot;});
+bots.forEach(function(b,i){
+if(Math.random()<0.75){
+botLater(function(){
+if(S.phase!=="card")return;
+hostCheer(b,CHEERS[Math.floor(Math.random()*CHEERS.length)]);
+},1200+i*1300+Math.random()*800);
+}
+});
+}
+}
+
+/* ================= 渲染 ================= */
+function show(id){
+["scr-home","scr-lobby","scr-game"].forEach(function(x){
+$(x).classList.toggle("hidden",x!==id);});
+}
+function playerChips(el,pickable){
+var sig=S.players.map(function(p){return p.id+p.name+(p.online?1:0);}).join("|")+"|"+(pickable?1:0);
+if(el._sig===sig)return;el._sig=sig;
+el.innerHTML="";
+S.players.forEach(function(p){
+var d=document.createElement("div");
+d.className="pchip"+(p.online?"":" off")+(pickable&&(p.online||p.bot)?" pickable":"");
+d.innerHTML='<span class="avatar" style="background:'+(validColor(p.color)||colorForId(p.id,p.name))+'">'+
+esc(initialOf(p.name))+'</span>'+esc(p.name)+
+(p.id===S.hostId?' <span class="badge">房主</span>':"")+
+(p.bot?' <span class="badge">电脑</span>':"")+
+(p.id===S.meId?"（我）":"")+(p.online?"":"（离线）");
+if(pickable&&(p.online||p.bot)){
+d.onclick=function(){hostPickPlayer(p.id);};
+}
+el.appendChild(d);
+});
+}
+function renderAll(){
+if(S.phase==="home"){show("scr-home");updateNet();return;}
+if(S.phase==="lobby"){
+show("scr-lobby");
+$("modal-result").classList.add("hidden");
+$("lobby-code").innerHTML="<small>"+(S.mode==="single"?"单机练习":"房间号（发给朋友）")+"</small>"+
+(S.mode==="single"?"你 + 3 个电脑":S.room);
+$("lobby-count").textContent="（"+S.players.length+" 人）";
+playerChips($("lobby-players"),false);
+document.querySelectorAll("#seg-level button").forEach(function(b){
+b.className=b.dataset.v===S.settings.level?"on":"";b.disabled=!S.isHost;});
+document.querySelectorAll("#seg-pick button").forEach(function(b){
+b.className=b.dataset.v===S.settings.pick?"on":"";b.disabled=!S.isHost;});
+document.querySelectorAll("#seg-time button").forEach(function(b){
+b.className=+b.dataset.v===S.settings.time?"on":"";b.disabled=!S.isHost;});
+$("btn-start").disabled=!S.isHost||S.players.length<2;
+$("btn-start").textContent=S.isHost?(S.players.length<2?"等朋友入座后开始（至少2人）":"开始游戏"):"等房主开始…";
+$("lobby-tip").textContent=S.mode==="single"?"选好尺度和选人方式，点开始":
+(S.isHost?"把房间号发到群里，朋友输号入座":"已入座，等房主开始游戏");
+$("btn-copy-invite").style.display=S.mode==="single"?"none":"";
+updateNet();return;
+}
+show("scr-game");
+$("round-info").textContent="第 "+Math.max(1,S.round)+" 轮"+
+(S.mode==="online"?" · 房间 "+S.room:"");
+$("btn-end-game").textContent=S.isHost?"结束整局":"请房主结束";
+renderStage();renderAction();renderStats();renderResult();updateTimer();updateNet();
+}
+function renderStage(){
+var c=current();
+var big=$("stage-big"),sub=$("stage-sub");
+if(S.phase==="picking"){
+big.textContent="房主选人";
+sub.textContent=S.isHost?"点下面一位玩家":("等房主指定本轮玩家");
+}else if(S.phase==="spinning"){
+big.textContent="🎡 转盘中…";
+sub.textContent="会转到谁呢？";
+}else if(S.phase==="choose"&&c){
+big.textContent=c.name;
+sub.textContent=isCurrent()?"轮到你啦，选一个吧！":"真心话还是大冒险？";
+}else if(S.phase==="card"&&c){
+big.textContent=c.name;
+sub.textContent=S.choice==="truth"?"💗 真心话进行中":"🔥 大冒险进行中";
+}else if(S.phase==="roundEnd"){
+big.textContent="本轮结束";
+sub.textContent=S.note||"";
+}else if(S.phase==="finished"){
+big.textContent="🏆 游戏结束";
+sub.textContent="看看大家的战绩";
+}
+var sig=S.players.map(function(p){return p.id+p.name+(p.online?1:0)+(validColor(p.color)||"");}).join("|")+
+"|"+S.currentId+"|"+S.phase;
+var seats=$("seats");
+if(seats._sig!==sig){
+seats._sig=sig;seats.innerHTML="";
+var n=S.players.length;
+S.players.forEach(function(p,i){
+var ang=-Math.PI/2+i*(2*Math.PI/Math.max(1,n));
+var x=50+40*Math.cos(ang),y=50+40*Math.sin(ang);
+var d=document.createElement("div");
+d.className="seat"+(p.online?"":" off")+
+(p.id===S.currentId&&S.phase!=="spinning"?" cur":"");
+d.id="seat-"+p.id;
+d.style.left=x+"%";d.style.top=y+"%";
+d.innerHTML=(p.id===S.currentId&&S.phase!=="spinning"?'<span class="crown">👑</span>':"")+
+'<span class="avatar" style="background:'+(validColor(p.color)||colorForId(p.id,p.name))+'">'+
+esc(initialOf(p.name))+'</span><br><span class="nm">'+esc(p.name)+(p.id===S.meId?"（我）":"")+"</span>";
+seats.appendChild(d);
+});
+}
+manageSpin();
+}
+var spinTimer=null,spinIdx=0,spinElapsed=0,spinKey="";
+function manageSpin(){
+if(S.phase==="spinning"){
+var key=S.gameId+"-"+S.round+"-"+S.currentId;
+if(key!==spinKey){spinKey=key;spinElapsed=0;}
+if(spinTimer)return;
+var step=function(){
+spinTimer=null;
+if(S.phase!=="spinning")return;
+if(spinElapsed>=2700&&S.isHost){hostLand();return;}
+document.querySelectorAll(".seat.hot").forEach(function(el){el.classList.remove("hot");});
+var act=S.players.filter(function(p){return p.online||p.bot;});
+if(act.length){
+spinIdx=(spinIdx+1)%act.length;
+var el=$("seat-"+act[spinIdx].id);
+if(el)el.classList.add("hot");
+}
+var remain=2700-spinElapsed;
+var delay=remain>1800?110:(remain>1000?190:(remain>450?300:430));
+spinElapsed+=delay;
+spinTimer=setTimeout(step,delay);
+};
+step();
+}else if(spinTimer){
+clearTimeout(spinTimer);spinTimer=null;
+document.querySelectorAll(".seat.hot").forEach(function(el){el.classList.remove("hot");});
+}
+}
+function cheerRowHTML(){
+return '<div class="cheerrow">'+CHEERS.map(function(e){
+return '<button data-cheer="'+e+'" aria-label="起哄 '+e+'">'+e+"</button>";}).join("")+"</div>";
+}
+function bindCheers(root){
+root.querySelectorAll("[data-cheer]").forEach(function(b){
+b.onclick=function(){doCheer(b.dataset.cheer);};
+});
+}
+function renderAction(){
+var box=$("action-card");
+var c=current();
+var sig=[S.phase,S.round,S.gameId,S.currentId,S.choice,S.card?S.card.text:"",
+S.swapUsed?1:0,S.likes,S.penalty||"",S.note,S.isHost?1:0].join("|");
+if(box._sig===sig)return;
+var prevCardKey=box._cardKey;
+box._sig=sig;
+var cardKey=S.gameId+"-"+S.round+"-"+(S.card?S.card.text:"");
+box._cardKey=cardKey;
+var html="";
+if(S.phase==="picking"){
+html='<p class="prompt">'+(S.isHost?"点一位玩家，他就是本轮玩家 👇":"房主正在指定本轮玩家…")+"</p>";
+if(S.isHost)html+='<div class="plist" id="pick-list" style="justify-content:center"></div>';
+}else if(S.phase==="spinning"){
+html='<p class="prompt">🎡 转盘转起来啦，看看花落谁家…</p>';
+}else if(S.phase==="choose"&&c){
+if(isCurrent()){
+html='<p class="prompt"><span class="who">'+esc(c.name)+"</span>，轮到你啦！选一个：</p>"+
+'<div class="pickrow">'+
+'<button class="pickbtn truth" id="btn-truth">💗 真心话<small>老实回答一个问题</small></button>'+
+'<button class="pickbtn dare" id="btn-dare">🔥 大冒险<small>完成一个小任务</small></button></div>';
+}else{
+html='<p class="prompt"><span class="who">'+esc(c.name)+"</span> 正在选真心话还是大冒险…</p>"+cheerRowHTML();
+}
+}else if(S.phase==="card"&&c&&S.card){
+var flip=prevCardKey!==cardKey?" flip":"";
+html='<p class="prompt"><span class="who">'+esc(c.name)+"</span> 的"+
+(S.choice==="truth"?"真心话":"大冒险")+"题目：</p>"+
+'<div class="qcard '+S.choice+flip+'" id="qcard"><div class="inner">'+
+'<div class="kind">'+(S.choice==="truth"?"💗 真 心 话":"🔥 大 冒 险")+"</div>"+
+'<div class="q">'+esc(S.card.text)+"</div>"+
+'<div class="lv">'+LEVEL_NAME[S.card.level]+"题库</div></div></div>"+
+'<div class="likes">'+(S.likes?("❤️ 已收到 "+S.likes+" 个点赞起哄"):"")+"</div>";
+if(isCurrent()){
+html+='<div class="row"><button class="btn-teal" id="btn-done" style="font-size:17px;flex:1.25">✅ 我完成了</button>'+
+'<button id="btn-swap" '+(S.swapUsed?"disabled":"")+">"+(S.swapUsed?"已换过题":"🔀 换一题")+"</button>"+
+'<button class="btn-ghost" id="btn-skip">🙈 跳过</button></div>'+
+'<p style="color:var(--sub);font-size:13px;font-weight:700;margin:8px 0 0">跳过要接受一个随机小惩罚哦</p>';
+}else{
+html+='<p class="prompt" style="font-size:16px;color:var(--sub)">'+
+(c.bot?"电脑正在表演，看它怎么答…":"大家一起见证，给他点赞起哄！")+"</p>"+cheerRowHTML();
+}
+}else if(S.phase==="roundEnd"){
+html='<p class="prompt">'+esc(S.note||"本轮结束")+"</p>";
+if(S.penalty)html+='<div class="penalty">🎲 小惩罚：'+esc(S.penalty)+"<br><small>做完惩罚再进入下一轮哦</small></div>";
+if(S.card)html+='<p style="color:var(--sub);font-weight:700;margin:0 0 12px">本轮题目：'+esc(S.card.text)+"</p>";
+html+='<div class="likes">'+(S.likes?("❤️ 本轮收到 "+S.likes+" 个点赞起哄"):"")+"</div>";
+html+='<div class="row"><button class="btn-main" id="btn-next" style="width:auto">🎡 下一轮</button>'+
+'<button class="btn-ghost" id="btn-finish">结束游戏</button></div>';
+}else if(S.phase==="finished"){
+html='<p class="prompt">🏆 游戏结束，战绩在下面，结算弹窗里也能再来一局</p>';
+}
+box.innerHTML=html;
+bindCheers(box);
+var pickList=$("pick-list");
+if(pickList){pickList._sig="";playerChips(pickList,true);}
+var bt=$("btn-truth"),bd=$("btn-dare");
+if(bt)bt.onclick=function(){doChoose("truth");};
+if(bd)bd.onclick=function(){doChoose("dare");};
+var bdone=$("btn-done");if(bdone)bdone.onclick=doDone;
+var bswap=$("btn-swap");if(bswap)bswap.onclick=doSwap;
+var bskip=$("btn-skip");if(bskip)bskip.onclick=doSkip;
+var bnext=$("btn-next");if(bnext)bnext.onclick=doNext;
+var bfin=$("btn-finish");if(bfin)bfin.onclick=doFinish;
+}
+function renderStats(){
+var el=$("stats");
+var sig=S.players.map(function(p){return p.id+(p.picked||0)+"/"+(p.done||0)+"/"+(p.skips||0)+(p.online?1:0);}).join("|");
+if(el._sig===sig)return;el._sig=sig;
+el.innerHTML=S.players.map(function(p){
+return '<span class="stat"><span class="avatar" style="background:'+
+(validColor(p.color)||colorForId(p.id,p.name))+'">'+esc(initialOf(p.name))+"</span>"+
+esc(p.name)+(p.id===S.meId?"（我）":"")+
+" <small>被抽 "+(p.picked||0)+" · 完成 "+(p.done||0)+" · 跳过 "+(p.skips||0)+"</small></span>";
+}).join("");
+}
+function rankRows(){
+var sorted=S.players.slice().sort(function(a,b){
+return (b.done||0)-(a.done||0)||(b.picked||0)-(a.picked||0);});
+var medals=["🥇","🥈","🥉"];
+return sorted.map(function(p,i){
+return "<tr><td>"+(medals[i]||(i+1)+".")+
+'<span class="avatar" style="background:'+(validColor(p.color)||colorForId(p.id,p.name))+'">'+
+esc(initialOf(p.name))+"</span>"+esc(p.name)+(p.id===S.meId?"（我）":"")+"</td>"+
+'<td class="pts">完成 '+(p.done||0)+" · 被抽 "+(p.picked||0)+" · 跳过 "+(p.skips||0)+"</td></tr>";
+}).join("");
+}
+function renderResult(){
+var modal=$("modal-result");
+if(S.phase!=="finished"){modal.classList.add("hidden");renderResult._key="";return;}
+var key=S.gameId+"|"+S.players.map(function(p){return p.id+":"+(p.done||0);}).join(",");
+if(renderResult._key===key&&!modal.classList.contains("hidden"))return;
+renderResult._key=key;
+modal.classList.remove("hidden");
+var sorted=S.players.slice().sort(function(a,b){return (b.done||0)-(a.done||0);});
+$("result-title").textContent="🏆 "+(sorted[0]?sorted[0].name:"")+" 最勇敢！";
+$("result-sub").textContent="共玩了 "+S.round+" 轮，最终战绩";
+$("result-rank").innerHTML=rankRows();
+var btns=$("result-btns");btns.innerHTML="";
+var again=document.createElement("button");
+again.className="btn-main";again.style.width="auto";again.textContent="再来一局";
+again.onclick=function(){
+if(S.isHost)hostStartGame();
+else{publish({type:"againReq"});toast("已请房主再来一局…");}
+};
+var back=document.createElement("button");
+back.className="btn-ghost";back.textContent="返回大厅";
+back.onclick=function(){
+if(S.isHost)hostBackToLobby();else clientBackToLobby();
+};
+btns.appendChild(again);btns.appendChild(back);
+}
+function updateTimer(){
+var n=$("timer-num"),bar=$("timer-bar");
+if(!S.endsAt||S.phase!=="card"){
+n.textContent=S.settings.time?S.settings.time+"秒":"不限时";
+bar.style.width="100%";bar.className="timerbar";n.className="timernum";return;
+}
+var remain=Math.max(0,Math.ceil((S.endsAt-Date.now())/1000));
+n.textContent=remain+"秒";
+var pct=S.duration?Math.max(0,Math.min(100,(S.endsAt-Date.now())/1000/S.duration*100)):0;
+bar.style.width=pct+"%";
+var low=remain<=10;
+bar.className="timerbar"+(low?" low":"");
+n.className="timernum"+(low?" low":"");
+}
+
+/* ================= 聊天 ================= */
+function applyMsg(msg){
+if(!msg||!msg.id)return;
+msg={id:str(msg.id,80),kind:["chat","sys","good"].indexOf(msg.kind)>=0?msg.kind:"sys",
+fromId:str(msg.fromId,40),name:str(msg.name,10),text:str(msg.text,200),
+color:validColor(msg.color),cheer:!!msg.cheer};
+if(S.messages.some(function(x){return x.id===msg.id;})){
+if(S.pendingChats[msg.id]){delete S.pendingChats[msg.id];renderMessages();}
+return;
+}
+delete S.pendingChats[msg.id];
+S.messages.push(msg);
+if(S.messages.length>120)S.messages=S.messages.slice(-120);
+renderMessages();
+if(msg.cheer)floatEmoji(msg.text);
+}
+function floatEmoji(e){
+var card=$("qcard")||$("action-card");
+if(!card)return;
+var s=document.createElement("span");
+s.className="floatemo";s.textContent=e;
+s.style.left=(15+Math.random()*65)+"%";s.style.bottom="8px";
+card.appendChild(s);
+setTimeout(function(){if(s.parentNode)s.parentNode.removeChild(s);},1700);
+}
+function renderMessages(force){
+var board=$("chatboard");
+var sig=S.messages.length+"|"+(S.messages.length?S.messages[S.messages.length-1].id:"")+
+"|"+Object.keys(S.pendingChats).length;
+if(!force&&board._sig===sig)return;
+board._sig=sig;
+var nearBottom=board.scrollHeight-board.scrollTop-board.clientHeight<90;
+board.innerHTML=S.messages.map(function(m){
+if(m.kind!=="chat"){
+return '<div class="msgrow sys'+(m.kind==="good"?" good":"")+'"><div class="bub">'+esc(m.text)+"</div></div>";
+}
+var mine=m.fromId===S.meId;
+var pend=S.pendingChats[m.id]?'<span class="pend">发送中…</span>':"";
+return '<div class="msgrow'+(mine?" me":"")+'">'+
+'<span class="avatar" style="background:'+(validColor(m.color)||colorForId(m.fromId,m.name))+'">'+
+esc(initialOf(m.name))+"</span>"+
+'<div class="msgcol"><span class="who">'+esc(m.name)+(mine?"（我）":"")+"</span>"+
+'<div class="bub">'+esc(m.text)+"</div>"+pend+"</div></div>";
+}).join("");
+if(nearBottom||force)board.scrollTop=board.scrollHeight;
+}
+function sendChat(text){
+text=String(text||"").trim().slice(0,120);
+if(!text)return;
+var p=me();
+if(S.isHost){hostChat(p||{id:S.meId,name:S.meName},text);return;}
+var msgId=uid();
+S.pendingChats[msgId]={text:text,at:Date.now()};
+applyMsg({id:msgId,kind:"chat",fromId:S.meId,name:S.meName,text:text,
+color:p?validColor(p.color):null});
+publish({type:"chat",text:text,msgId:msgId});
+}
+function doCheer(emoji){
+if(S.isHost){var p=me();if(p)hostCheer(p,emoji);return;}
+publish({type:"cheer",emoji:emoji});
+floatEmoji(emoji);
+}
+function doChoose(choice){
+if(S.isHost){var p=me();if(p)hostChooseType(p,choice);return;}
+publish({type:"chooseType",choice:choice});
+toast("已选好，抽题中…");
+}
+function doDone(){
+if(S.isHost){var p=me();if(p)hostDone(p);return;}
+publish({type:"done"});toast("已提交完成 ✅");
+}
+function doSwap(){
+if(S.isHost){var p=me();if(p)hostSwap(p);return;}
+publish({type:"swap"});toast("换题中…");
+}
+function doSkip(){
+if(S.isHost){var p=me();if(p)hostSkip(p);return;}
+publish({type:"skip"});toast("已跳过，惩罚马上公布…");
+}
+function doNext(){
+if(S.isHost){hostNextRound();return;}
+publish({type:"nextReq"});toast("已请房主进入下一轮…");
+}
+function doFinish(){
+if(S.isHost){hostEndGame();return;}
+toast("只有房主能结束游戏，可以在聊天里喊房主");
+}
+
+/* ================= 主循环 ================= */
+var lastPingAt=0,lastStateAt=0,lastJoinAt=0;
+setInterval(function(){
+if(S.phase==="home")return;
+updateTimer();
+var now=Date.now();
+if(S.isHost){
+if(S.phase==="spinning"&&now>=S.spinEndsAt)hostLand();
+if(S.phase==="card"&&S.endsAt&&now>=S.endsAt){
+var c=current();
+if(c){sysMsg("⏰ 时间到！"+c.name+" 没完成，记一次跳过");
+S.endsAt=0;hostSkip(c);}
+}
+var changed=false;
+S.players.forEach(function(p){
+if(!p.bot&&p.id!==S.meId&&p.online&&now-(p.lastSeen||0)>16000){p.online=false;changed=true;}
+});
+if(changed){broadcastState();renderAll();}
+if(S.mode==="online"&&now-lastStateAt>4000){lastStateAt=now;broadcastState();}
+}else if(S.mode==="online"){
+if(now-lastPingAt>4000){lastPingAt=now;publish({type:"ping"},false);}
+if(!S.joined&&now-lastJoinAt>2000){lastJoinAt=now;sendJoin();}
+var stale=S.joined&&now-S.lastHostAt>12000;
+$("reconnect-banner").classList.toggle("hidden",!stale);
+$("reconnect-banner-lobby").classList.toggle("hidden",!stale);
+if(stale&&now-lastJoinAt>4000){lastJoinAt=now;forceReconnect();publish({type:"syncReq"});}
+Object.keys(S.pendingChats).forEach(function(id){
+var pc=S.pendingChats[id];
+if(now-pc.at>3500){pc.at=now;publish({type:"chat",text:pc.text,msgId:id});}
+if(now-pc.at>30000)delete S.pendingChats[id];
+});
+}
+},300);
+
+/* ================= 入口 ================= */
+function getName(){
+var n=$("nickname").value.trim().slice(0,10);
+if(!n){toast("先填个昵称吧");$("nickname").focus();return null;}
+return n;
+}
+function resetForRoom(mode,room,isHost){
+var keepId=S.meId,keepName=S.meName;
+clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
+clients=[];outQueue=[];seenIds={};clearBotTimers();
+if(spinTimer){clearTimeout(spinTimer);spinTimer=null;}
+S=newState();S.meId=keepId;S.meName=keepName;
+S.mode=mode;S.room=room;S.isHost=isHost;S.phase="lobby";
+$("modal-result").classList.add("hidden");
+$("seats")._sig="";$("action-card")._sig="";$("stats")._sig="";
+$("lobby-players")._sig="";renderResult._key="";
+renderMessages(true);
+}
+$("btn-create").onclick=function(){
+var n=getName();if(!n)return;
+S.meName=n;
+var room=String(Math.floor(100000+Math.random()*900000));
+resetForRoom("online",room,true);
+S.hostId=S.meId;
+S.players=[newPlayer(S.meId,n,false)];
+connectBrokers();renderAll();
+toast("房间建好了，把房间号发给朋友");
+};
+$("btn-join").onclick=function(){
+var n=getName();if(!n)return;
+var code=$("joincode").value.trim();
+if(!/^\d{6}$/.test(code)){toast("房间号是 6 位数字");$("joincode").focus();return;}
+S.meName=n;
+resetForRoom("online",code,false);
+S.players=[newPlayer(S.meId,n,false)];
+connectBrokers();renderAll();
+$("lobby-tip").textContent="正在进入房间…如果一直进不去，确认房主已建房且房间号没错";
+};
+$("btn-single").onclick=function(){
+var n=getName();if(!n)return;
+S.meName=n;
+resetForRoom("single","",true);
+S.hostId=S.meId;
+S.players=[newPlayer(S.meId,n,false)];
+BOT_NAMES.forEach(function(bn,i){
+S.players.push(newPlayer("bot"+i,bn,true));
+});
+renderAll();
+};
+document.querySelectorAll("#seg-level button").forEach(function(b){
+b.onclick=function(){if(!S.isHost)return;S.settings.level=b.dataset.v;broadcastState();renderAll();};
+});
+document.querySelectorAll("#seg-pick button").forEach(function(b){
+b.onclick=function(){if(!S.isHost)return;S.settings.pick=b.dataset.v;broadcastState();renderAll();};
+});
+document.querySelectorAll("#seg-time button").forEach(function(b){
+b.onclick=function(){if(!S.isHost)return;S.settings.time=+b.dataset.v;broadcastState();renderAll();};
+});
+$("btn-start").onclick=function(){if(S.isHost)hostStartGame();};
+function leaveRoom(){
+if(S.mode==="online"&&!S.isHost)publish({type:"leave"});
+clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
+clients=[];clearBotTimers();
+if(spinTimer){clearTimeout(spinTimer);spinTimer=null;}
+var keepName=S.meName;
+S=newState();S.meName=keepName;
+$("modal-result").classList.add("hidden");
+$("seats")._sig="";$("action-card")._sig="";$("stats")._sig="";$("lobby-players")._sig="";
+show("scr-home");
+}
+$("btn-leave-lobby").onclick=leaveRoom;
+$("btn-quit-game").onclick=leaveRoom;
+$("btn-end-game").onclick=doFinish;
+$("btn-copy-invite").onclick=function(){
+var text="来玩「真心话大冒险」！打开游戏链接，输入房间号 "+S.room+"，填昵称就能入座，不用下载登录。";
+copyText(text,"邀请已复制，发到群里吧");
+};
+function copyText(text,okMsg){
+function done(){toast(okMsg);}
+if(navigator.clipboard&&navigator.clipboard.writeText){
+navigator.clipboard.writeText(text).then(done,function(){fallbackCopy(text);done();});
+}else{fallbackCopy(text);done();}
+}
+function fallbackCopy(text){
+var ta=document.createElement("textarea");ta.value=text;
+ta.style.position="fixed";ta.style.opacity="0";
+document.body.appendChild(ta);ta.select();
+try{document.execCommand("copy");}catch(e){}
+document.body.removeChild(ta);
+}
+$("btn-send").onclick=function(){
+var inp=$("chat-input");
+sendChat(inp.value);inp.value="";inp.focus();
+};
+$("chat-input").addEventListener("keydown",function(e){
+if(e.key==="Enter")$("btn-send").click();
+});
+var emojir=$("emojir");
+EMOJIS.forEach(function(e){
+var b=document.createElement("button");
+b.textContent=e;b.setAttribute("aria-label","发送表情 "+e);
+b.onclick=function(){sendChat(e);};
+emojir.appendChild(b);
+});
+
+/* ================= 反馈 ================= */
+function openFeedback(){$("modal-feedback").classList.remove("hidden");}
+["btn-feedback-home","btn-feedback-lobby","btn-feedback-game"].forEach(function(id){
+$(id).onclick=openFeedback;
+});
+$("fb-close").onclick=function(){$("modal-feedback").classList.add("hidden");};
+function feedbackText(){
+return "【真心话大冒险反馈】类型："+$("fb-type").value+
+"\n昵称："+(S.meName||$("nickname").value||"未填")+
+(S.room?"\n房间号："+S.room:"")+"\n内容："+$("fb-text").value.trim();
+}
+$("fb-copy").onclick=function(){
+if(!$("fb-text").value.trim()){toast("先写点内容吧");return;}
+copyText(feedbackText(),"反馈已复制，可以发到群里");
+};
+$("fb-send").onclick=function(){
+if(!$("fb-text").value.trim()){toast("先写点内容吧");return;}
+var payload=JSON.stringify({game:"zhenxinhua",type:$("fb-type").value,
+name:S.meName||$("nickname").value,room:S.room,text:$("fb-text").value.trim(),ts:Date.now()});
+var sent=false;
+clients.forEach(function(c){
+if(c.connected){try{c.client.publish("winter/feedback/zhenxinhua",payload,{qos:0});sent=true;}catch(e){}}
+});
+if(sent){
+toast("反馈已提交，谢谢！");
+$("fb-text").value="";$("modal-feedback").classList.add("hidden");
+}else{
+copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");
+$("modal-feedback").classList.add("hidden");
+}
+};
+
+renderAll();
+</script>
+</body>
+</html>
