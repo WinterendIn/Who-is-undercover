@@ -1,0 +1,1974 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="数字炸弹">
+<meta property="og:description" content="0~100 藏着一颗数字炸弹，轮流猜数缩小范围，谁猜中谁被炸！不用下载、不用登录，输房间号就能和朋友在群聊里开局。">
+<meta property="og:image" content="https://winterendin.github.io/Who-is-undercover/shuzizhadan/cover.jpg">
+<meta property="og:url" content="https://winterendin.github.io/Who-is-undercover/shuzizhadan/">
+<meta name="description" content="数字炸弹群聊小游戏：0到100随机隐藏数字，玩家轮流猜数缩小范围，猜中者触发炸弹爆炸。">
+<link rel="icon" href="data:,">
+<title>数字炸弹</title>
+<style>
+:root{
+  --bg:#e9edf4; --card:#ffffff; --card2:#f2f5fa; --ink:#17202e; --sub:#5b6a7e;
+  --line:#d7dee9; --red:#e63b2e; --red-d:#b92418; --amber:#f59e0b; --green:#16a34a;
+  --blue:#2563eb; --bubble-me:#ffe3de; --bubble-me-line:#ffb3a7; --bubble-other:#eef2f8;
+  --shadow:0 10px 30px rgba(23,32,46,.10);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0d1119; --card:#171e2b; --card2:#1e2738; --ink:#eef2f9; --sub:#9fb0c6;
+    --line:#2b3850; --red:#ff5a4a; --red-d:#e63b2e; --amber:#fbbf24; --green:#4ade80;
+    --blue:#60a5fa; --bubble-me:#4a231e; --bubble-me-line:#8a3a30; --bubble-other:#232f45;
+    --shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:40px;cursor:pointer}
+.wrap{max-width:720px;margin:0 auto;padding:14px 14px 30px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 2px 12px}
+.brand .bomb-ico{font-size:30px;line-height:1}
+.brand h1{font-size:24px;margin:0;letter-spacing:.02em}
+.brand .tag{color:var(--sub);font-size:13px;margin-top:1px}
+.conn{margin-left:auto;font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.conn .dot{width:9px;height:9px;border-radius:50%;background:#9aa7ba;display:inline-block}
+.conn.on .dot{background:var(--green)}
+.conn.bad .dot{background:var(--red)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:18px;margin-bottom:14px}
+.card h2{margin:0 0 10px;font-size:18px}
+.hint{color:var(--sub);font-size:13px;line-height:1.6}
+label.f{display:block;font-size:13px;color:var(--sub);margin:12px 0 6px}
+input[type=text],input[type=number],textarea{
+  width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;
+  background:var(--card2);font-size:16px;outline:none;
+}
+input:focus,textarea:focus{border-color:var(--red)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:none;border-radius:12px;padding:12px 18px;font-size:16px;font-weight:700;
+  background:var(--red);color:#fff;min-height:48px;
+}
+.btn:active{transform:scale(.98)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.btn.ghost{background:var(--card2);color:var(--ink);border:1.5px solid var(--line)}
+.btn.blue{background:var(--blue)}
+.btn.block{width:100%}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.seg{display:flex;background:var(--card2);border:1.5px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;border:none;background:transparent;border-radius:9px;font-weight:700;color:var(--sub);min-height:40px}
+.seg button.sel{background:var(--card);color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.rules{margin:0;padding-left:20px;line-height:1.9;font-size:14px}
+.rules b{color:var(--red)}
+
+/* ===== 游戏上半块 ===== */
+#game-screen{display:none}
+.top-panel{
+  background:linear-gradient(160deg,#232f45,#141c2b 70%);color:#eef2f9;
+  border-radius:18px;padding:16px 16px 14px;box-shadow:var(--shadow);margin-bottom:12px;
+  position:relative;overflow:hidden;
+}
+.top-panel .fuse{position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background:radial-gradient(420px 180px at 50% -60px,rgba(245,158,11,.35),transparent 70%)}
+.bomb-row{display:flex;align-items:center;justify-content:center;gap:14px;position:relative}
+.bomb-ball{
+  width:86px;height:86px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 32% 28%,#5b6a82,#1a2334 62%,#0b101c);
+  border:2px solid #3c4c68;font-size:40px;font-weight:900;color:#ffd9d4;position:relative;
+  box-shadow:0 12px 26px rgba(0,0,0,.5),inset 0 -10px 18px rgba(0,0,0,.55);
+}
+.bomb-ball::before{content:"";position:absolute;top:-13px;left:50%;width:16px;height:13px;margin-left:-8px;
+  background:#8a97ad;border-radius:3px 3px 0 0}
+.bomb-ball::after{content:"✦";position:absolute;top:-30px;left:50%;margin-left:2px;color:var(--amber);
+  font-size:18px;animation:spark .5s infinite alternate}
+@keyframes spark{from{transform:scale(.7) rotate(-14deg);opacity:.6}to{transform:scale(1.25) rotate(16deg);opacity:1}}
+.bomb-ball.boomed{background:radial-gradient(circle at 40% 35%,#ffb020,#e63b2e 70%);color:#fff;border-color:#ffb020}
+.bomb-ball.boomed::after{content:""}
+.range-big{font-size:52px;font-weight:900;letter-spacing:.01em;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 3px 14px rgba(0,0,0,.45)}
+.range-big .tilde{color:var(--amber);margin:0 2px}
+.range-cap{font-size:12px;color:#aebdd2;text-align:center;margin-top:4px;letter-spacing:.14em}
+.range-bar{position:relative;height:16px;border-radius:9px;background:#0b101c;border:1px solid #33435f;margin:16px 2px 6px;overflow:hidden}
+.range-live{position:absolute;top:0;bottom:0;border-radius:8px;transition:left .5s ease,width .5s ease,background .5s;
+  background:linear-gradient(90deg,#22c55e,#a3e635)}
+.range-live.warm{background:linear-gradient(90deg,#f59e0b,#fbbf24)}
+.range-live.hot{background:linear-gradient(90deg,#e63b2e,#ff7a45);animation:pulse .7s infinite alternate}
+@keyframes pulse{from{filter:brightness(.9)}to{filter:brightness(1.3)}}
+.range-scale{display:flex;justify-content:space-between;font-size:11px;color:#8fa1ba;font-variant-numeric:tabular-nums;padding:0 2px}
+.turn-line{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;font-size:15px;position:relative;flex-wrap:wrap;text-align:center}
+.turn-line .who{font-weight:900;color:#ffd9d4}
+.turn-line .meta{color:#aebdd2;font-size:13px}
+.players{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;position:relative}
+.pchip{
+  display:flex;align-items:center;gap:7px;background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.14);
+  border-radius:999px;padding:4px 11px 4px 4px;font-size:13px;position:relative;max-width:100%;
+}
+.pchip.turn{border-color:var(--amber);background:rgba(245,158,11,.18);box-shadow:0 0 0 2px rgba(245,158,11,.35)}
+.pchip.off{opacity:.45}
+.pchip.loser{border-color:var(--red);background:rgba(230,59,46,.25)}
+.avatar{width:28px;height:28px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  color:#fff;font-weight:800;font-size:14px}
+.pchip .nm{font-weight:700;max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pchip .st{color:#aebdd2;font-size:11px;white-space:nowrap}
+.pchip .chat-bubble{
+  position:absolute;bottom:calc(100% + 7px);left:8px;background:#fff;color:#17202e;font-size:13px;font-weight:600;
+  padding:5px 10px;border-radius:12px;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis;
+  box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:5;animation:pop .18s ease;
+}
+.pchip .chat-bubble::after{content:"";position:absolute;top:100%;left:14px;border:6px solid transparent;border-top-color:#fff;border-bottom:none}
+@keyframes pop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+
+/* 骰子 */
+.dice-zone{margin-top:12px;position:relative}
+.dice-grid{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+.dice-cell{text-align:center;min-width:76px}
+.dice-cell .dn{font-size:12px;color:#aebdd2;margin-top:5px;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dice-cell .dt{font-size:13px;font-weight:900;color:#ffd9d4}
+.dice-pair{display:flex;gap:5px;justify-content:center}
+.die{width:38px;height:38px;background:#f8fafc;border-radius:9px;display:grid;grid-template-columns:repeat(3,1fr);
+  grid-template-rows:repeat(3,1fr);padding:6px;box-shadow:0 4px 10px rgba(0,0,0,.4)}
+.die i{border-radius:50%;align-self:center;justify-self:center;width:8px;height:8px}
+.die i.on{background:#17202e}
+.die i.red{background:var(--red)}
+.die.empty{background:rgba(255,255,255,.12);border:1.5px dashed rgba(255,255,255,.35);box-shadow:none}
+.die.rolling{animation:roll .45s ease}
+@keyframes roll{0%{transform:rotate(0) translateY(0)}30%{transform:rotate(-24deg) translateY(-9px)}60%{transform:rotate(18deg) translateY(3px)}100%{transform:rotate(0)}}
+.dice-cell.winner .die{outline:3px solid var(--amber)}
+
+/* ===== 发言板 ===== */
+.board-card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);
+  display:flex;flex-direction:column;overflow:hidden;margin-bottom:12px}
+.board-head{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid var(--line);font-weight:800;font-size:15px}
+.board-head .room-tag{margin-left:auto;font-size:12px;color:var(--sub);font-weight:600}
+.board{height:44dvh;min-height:280px;overflow-y:auto;padding:14px 14px 8px;background:var(--card2);-webkit-overflow-scrolling:touch}
+.msg{display:flex;gap:8px;margin-bottom:12px;align-items:flex-end}
+.msg.me{flex-direction:row-reverse}
+.msg .avatar{width:34px;height:34px;font-size:16px}
+.msg .col{max-width:76%;display:flex;flex-direction:column}
+.msg.me .col{align-items:flex-end}
+.msg .who{font-size:11px;color:var(--sub);margin:0 3px 3px}
+.bubble{background:var(--bubble-other);border:1px solid var(--line);border-radius:16px;border-bottom-left-radius:5px;
+  padding:9px 13px;font-size:15px;line-height:1.5;word-break:break-word}
+.msg.me .bubble{background:var(--bubble-me);border-color:var(--bubble-me-line);border-bottom-left-radius:16px;border-bottom-right-radius:5px}
+.bubble .gnum{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.15}
+.bubble .gres{font-size:13px;color:var(--sub);margin-top:2px}
+.bubble .gres b{color:var(--red)}
+.bubble.pending{opacity:.65}
+.bubble .send-state{font-size:11px;color:var(--sub);margin-top:2px}
+.msg.sys{justify-content:center}
+.msg.sys .sys-pill{background:var(--card);border:1px solid var(--line);color:var(--sub);font-size:12.5px;
+  padding:5px 13px;border-radius:999px;text-align:center;line-height:1.5;max-width:92%}
+.msg.sys .sys-pill b{color:var(--red)}
+.emoji-row{display:flex;gap:2px;padding:8px 10px 0;flex-wrap:wrap}
+.emoji-row button{border:none;background:transparent;font-size:22px;min-width:40px;min-height:40px;border-radius:10px;padding:2px}
+.emoji-row button:active{background:var(--card2)}
+.input-zone{padding:10px 12px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));border-top:1px solid var(--line)}
+.input-row{display:flex;gap:9px;margin-top:9px}
+.input-row input{flex:1;min-width:0;text-align:center;font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}
+.input-row input.chat-in{text-align:left;font-size:16px;font-weight:400}
+.input-row .btn{flex:none;padding:12px 22px}
+.turn-hint{font-size:13px;color:var(--sub);text-align:center;margin-top:8px;min-height:18px}
+.turn-hint b{color:var(--red)}
+
+/* 大厅 / 结果 */
+.room-code{font-size:44px;font-weight:900;letter-spacing:.18em;text-align:center;font-variant-numeric:tabular-nums;margin:6px 0}
+.lobby-players{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.lp{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+.lp .avatar{width:34px;height:34px}
+.lp .nm{font-weight:700}
+.lp .badge{margin-left:auto;font-size:12px;color:var(--sub)}
+table.stats{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+table.stats th,table.stats td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:center}
+table.stats th{color:var(--sub);font-size:12px;font-weight:600}
+table.stats td:first-child,table.stats th:first-child{text-align:left;font-weight:700}
+
+/* 爆炸特效 */
+#boom-overlay{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;overflow:hidden}
+#boom-overlay.show{display:flex}
+#boom-canvas{position:absolute;inset:0;width:100%;height:100%}
+.boom-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+#boom-overlay.show .boom-flash{animation:flash .55s ease-out}
+@keyframes flash{0%{opacity:0}12%{opacity:.95}100%{opacity:0}}
+.boom-card{position:relative;text-align:center;color:#fff;padding:24px;max-width:92vw;animation:boomIn .5s cubic-bezier(.2,1.6,.4,1)}
+@keyframes boomIn{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+.boom-card .b-emoji{font-size:84px;line-height:1;filter:drop-shadow(0 10px 30px rgba(230,59,46,.7))}
+.boom-card .b-title{font-size:40px;font-weight:900;margin-top:6px;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+.boom-card .b-num{font-size:64px;font-weight:900;color:#ffd166;line-height:1.1;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+.boom-card .b-sub{font-size:16px;opacity:.92;margin-top:4px;text-shadow:0 2px 12px rgba(0,0,0,.7)}
+.boom-card .row{margin-top:20px;justify-content:center}
+.boom-card .row .btn{flex:none;min-width:130px}
+body.shaking{animation:shake .55s ease}
+@keyframes shake{0%,100%{transform:translate(0)}15%{transform:translate(-9px,5px)}30%{transform:translate(8px,-6px)}
+  45%{transform:translate(-7px,-4px)}60%{transform:translate(6px,5px)}75%{transform:translate(-4px,2px)}90%{transform:translate(3px,-2px)}}
+@media (prefers-reduced-motion: reduce){
+  .bomb-ball::after,.range-live.hot{animation:none}
+  body.shaking{animation:none}
+  .boom-card{animation:none}
+}
+
+/* 反馈与页脚 */
+.fb-types{display:flex;gap:8px;margin:12px 0}
+.fb-type{flex:1;border:1.5px solid var(--line);background:var(--card2);border-radius:11px;font-weight:700;color:var(--sub);min-height:44px}
+.fb-type.sel{border-color:var(--red);color:var(--red);background:var(--bubble-me)}
+footer.creator{color:var(--sub);font-size:12.5px;line-height:1.8;text-align:center;padding:6px 10px 4px}
+#toast{position:fixed;left:50%;bottom:calc(26px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+  transform:translateX(-50%) translateY(20px);background:#17202e;color:#fff;font-size:14px;font-weight:600;
+  padding:11px 18px;border-radius:999px;opacity:0;pointer-events:none;transition:.25s;z-index:80;max-width:90vw;text-align:center;
+  box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.net-box{display:none;background:var(--bubble-me);border:1px solid var(--bubble-me-line);border-radius:12px;
+  padding:12px 14px;font-size:14px;line-height:1.6;margin-top:12px}
+.net-box.show{display:block}
+.hidden{display:none!important}
+.ai-count{display:flex;align-items:center;gap:12px;margin-top:4px}
+.ai-count button{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card2);font-size:22px;font-weight:800}
+.ai-count .n{font-size:22px;font-weight:900;min-width:34px;text-align:center}
+@media (max-width:420px){ .range-big{font-size:44px} .bomb-ball{width:74px;height:74px;font-size:34px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="bomb-ico" aria-hidden="true">💣</div>
+    <div>
+      <h1>数字炸弹</h1>
+      <div class="tag">猜中隐藏数字的人，会被炸飞</div>
+    </div>
+    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">未连接</span></div>
+  </div>
+
+  <!-- ============ 首页 ============ -->
+  <main id="home-screen">
+    <section class="card">
+      <h2>开一局</h2>
+      <label class="f" for="my-name">你的昵称</label>
+      <input type="text" id="my-name" maxlength="10" placeholder="比如：winter" autocomplete="off">
+      <div style="height:14px"></div>
+      <button type="button" class="btn block" id="create-btn">创建房间（当房主）</button>
+      <label class="f" for="join-code">有房间号？输 6 位房间号加入</label>
+      <div class="row">
+        <input type="text" id="join-code" maxlength="6" inputmode="numeric" placeholder="6 位房间号" autocomplete="off" style="text-align:center;font-weight:800;letter-spacing:.2em">
+        <button type="button" class="btn blue" id="join-btn" style="flex:none;padding:12px 26px">加入</button>
+      </div>
+      <div class="net-box" id="net-box"></div>
+      <p class="hint" style="margin:12px 0 0">不用下载、不用登录注册。在微信里打开后点右上角「…」→「发送给朋友」发到群聊，就是带封面的卡片；建好房把房间号发群里，大家输号就能玩（2~12 人）。</p>
+    </section>
+
+    <section class="card">
+      <h2>单机练习</h2>
+      <p class="hint" style="margin-top:0">没朋友在线时，先和电脑玩家练练手感。</p>
+      <label class="f">电脑玩家人数</label>
+      <div class="ai-count">
+        <button type="button" id="ai-minus" aria-label="减少电脑玩家">−</button>
+        <div class="n" id="ai-n">3</div>
+        <button type="button" id="ai-plus" aria-label="增加电脑玩家">＋</button>
+        <span class="hint">共 <span id="ai-total">4</span> 人一局</span>
+      </div>
+      <div style="height:14px"></div>
+      <button type="button" class="btn ghost block" id="ai-btn">开始单机练习</button>
+    </section>
+
+    <section class="card">
+      <h2>玩法</h2>
+      <ol class="rules">
+        <li>系统在 <b>0~100</b> 里藏一颗数字炸弹，谁都看不到。</li>
+        <li>每人掷<b>两个骰子</b>，点数总和最大的人先发言，平局重掷；座位顺序和方向随机。</li>
+        <li>轮流在发言板猜一个数。猜大了上限变小、猜小了下限变大，范围实时缩小，比如 <b>0~47 → 0~38</b>。</li>
+        <li>只能猜当前范围内的数，猜过的数不能重复猜，越界不算一轮。</li>
+        <li>谁<b>猜中炸弹数字</b>，谁就被炸飞，本局结束，其他人安全。可以再来下一把！</li>
+      </ol>
+    </section>
+  </main>
+
+  <!-- ============ 游戏 ============ -->
+  <main id="game-screen">
+    <section class="top-panel" aria-label="炸弹与范围">
+      <div class="fuse"></div>
+      <div class="bomb-row">
+        <div class="bomb-ball" id="bomb-ball">?</div>
+        <div>
+          <div class="range-big"><span id="range-lo">0</span><span class="tilde">~</span><span id="range-hi">100</span></div>
+          <div class="range-cap">炸 弹 就 在 这 个 范 围 里</div>
+        </div>
+      </div>
+      <div class="range-bar"><div class="range-live" id="range-live"></div></div>
+      <div class="range-scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+      <div class="turn-line" id="turn-line"></div>
+      <div class="dice-zone hidden" id="dice-zone"></div>
+      <div class="players" id="players"></div>
+    </section>
+
+    <section class="card hidden" id="lobby-card">
+      <h2 style="text-align:center">房间号</h2>
+      <div class="room-code" id="room-code">------</div>
+      <p class="hint" style="text-align:center;margin:0">把房间号发到群里，朋友输号就能入座（2~12 人）</p>
+      <div class="lobby-players" id="lobby-players"></div>
+      <button type="button" class="btn ghost block" id="copy-invite">复制邀请文字</button>
+      <div style="height:10px"></div>
+      <button type="button" class="btn block hidden" id="start-btn">开始游戏（掷骰定先手）</button>
+      <p class="hint hidden" id="lobby-wait" style="text-align:center;margin:4px 0 0">等房主开始游戏…</p>
+    </section>
+
+    <section class="board-card" id="board-card">
+      <div class="board-head">💬 发言板<span class="room-tag" id="board-room"></span></div>
+      <div class="board" id="board" aria-live="polite"></div>
+      <div class="emoji-row" id="emoji-row"></div>
+      <div class="input-zone">
+        <div class="seg" role="tablist">
+          <button type="button" id="tab-guess" class="sel">🎯 猜数字</button>
+          <button type="button" id="tab-chat">💬 聊天</button>
+        </div>
+        <div class="input-row" id="guess-row">
+          <input type="number" id="guess-input" inputmode="numeric" min="0" max="100" placeholder="猜一个数" autocomplete="off">
+          <button type="button" class="btn" id="guess-btn">猜！</button>
+        </div>
+        <div class="input-row hidden" id="chat-row">
+          <input type="text" id="chat-input" class="chat-in" maxlength="60" placeholder="说点什么…" autocomplete="off">
+          <button type="button" class="btn blue" id="chat-btn">发送</button>
+        </div>
+        <div class="turn-hint" id="turn-hint"></div>
+      </div>
+    </section>
+
+    <section class="card hidden" id="result-card">
+      <h2 id="result-title">本局结果</h2>
+      <div id="result-body"></div>
+      <div class="row" style="margin-top:14px">
+        <button type="button" class="btn" id="next-btn">下一把</button>
+        <button type="button" class="btn ghost" id="end-btn">结束，回大厅</button>
+      </div>
+      <p class="hint hidden" id="result-wait" style="text-align:center;margin:10px 0 0">等房主决定下一把还是结束…</p>
+    </section>
+
+    <div class="row" style="margin-bottom:14px">
+      <button type="button" class="btn ghost" id="roll-btn" style="display:none">🎲 掷骰子</button>
+      <button type="button" class="btn ghost hidden" id="host-help-btn"></button>
+      <button type="button" class="btn ghost" id="leave-btn">离开房间</button>
+    </div>
+  </main>
+
+  <!-- ============ 意见反馈 ============ -->
+  <section class="card" id="feedback-card">
+    <h2>意见反馈</h2>
+    <p class="hint" style="margin:0">可以提出修改意见、添加新功能，或者报告 bug。不要填写手机号等隐私信息。</p>
+    <div class="fb-types" id="fb-types">
+      <button type="button" class="fb-type sel" data-fb="idea">修改意见</button>
+      <button type="button" class="fb-type" data-fb="feature">新功能建议</button>
+      <button type="button" class="fb-type" data-fb="bug">报告 bug</button>
+    </div>
+    <textarea id="fb-text" rows="4" maxlength="800" placeholder="写下你的想法…" style="margin-top:4px"></textarea>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="btn" id="fb-submit">提交反馈</button>
+      <button type="button" class="btn ghost" id="fb-copy">复制反馈文本</button>
+    </div>
+    <p class="hint" id="fb-state" style="margin:10px 0 0"></p>
+  </section>
+
+  <footer class="creator">
+    创作者说明：本游戏由 winter 设计制作，版权归 winter 唯一所有。<br>
+    未经许可不得复制、改作或用于商业用途。欢迎分享给朋友一起在群聊里开局玩；房间号只发给一起玩的朋友。
+  </footer>
+</div>
+
+<div id="boom-overlay" role="alertdialog" aria-label="炸弹爆炸">
+  <canvas id="boom-canvas"></canvas>
+  <div class="boom-flash"></div>
+  <div class="boom-card">
+    <div class="b-emoji">💥</div>
+    <div class="b-title" id="boom-title">炸了！</div>
+    <div class="b-num" id="boom-num">32</div>
+    <div class="b-sub" id="boom-sub"></div>
+    <div class="row">
+      <button type="button" class="btn" id="boom-next">下一把</button>
+      <button type="button" class="btn ghost" id="boom-close">看结果</button>
+    </div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+function MiniMQTT(url, clientId, will) {
+  this.url = url;
+  this.clientId = clientId;
+  this.will = will || null;
+  this.ws = null;
+  this.buf = new Uint8Array(0);
+  this.packetId = 1;
+  this.topics = {};
+  this.connected = false;
+  this.manualClose = false;
+  this.onMessage = null;
+  this.onStatus = null;
+  this.onReconnect = null;
+  this._pingTimer = null;
+  this._reconnectTimer = null;
+  this._everConnected = false;
+  this._connectResolve = null;
+  this._connectReject = null;
+  this._outbox = []; /* 断线/重连期间排队的消息，连上后按序补发，不静默丢弃 */
+  this._ackWaiters = {}; /* packetId -> 回调，收到 PUBACK 时通知（意见反馈用它确认送达） */
+  this._backoff = 300;
+  this._lastSeen = 0;
+  this._probeTimer = null;
+  this._watchdog = null;
+  this.onConnect = null;
+}
+MiniMQTT.prototype._encStr = function (s) {
+  var b = new TextEncoder().encode(s);
+  var out = new Uint8Array(2 + b.length);
+  out[0] = (b.length >> 8) & 255; out[1] = b.length & 255;
+  out.set(b, 2);
+  return out;
+};
+MiniMQTT.prototype._packet = function (headerByte, body) {
+  var len = body.length, rl = [];
+  do { var d = len % 128; len = Math.floor(len / 128); if (len > 0) d |= 128; rl.push(d); } while (len > 0);
+  var out = new Uint8Array(1 + rl.length + body.length);
+  out[0] = headerByte;
+  out.set(rl, 1);
+  out.set(body, 1 + rl.length);
+  return out;
+};
+MiniMQTT.prototype._concat = function (parts) {
+  var total = 0, i;
+  for (i = 0; i < parts.length; i++) total += parts[i].length;
+  var out = new Uint8Array(total), off = 0;
+  for (i = 0; i < parts.length; i++) { out.set(parts[i], off); off += parts[i].length; }
+  return out;
+};
+MiniMQTT.prototype._send = function (bytes) {
+  if (this.ws && this.ws.readyState === 1) { this.ws.send(bytes); return true; }
+  return false;
+};
+MiniMQTT.prototype.connect = function (timeoutMs) {
+  var self = this;
+  this.manualClose = false;
+  return new Promise(function (resolve, reject) {
+    self._connectResolve = resolve;
+    self._connectReject = reject;
+    self._open();
+    setTimeout(function () {
+      if (!self.connected && self._connectReject) {
+        var r = self._connectReject; self._connectResolve = null; self._connectReject = null;
+        self.manualClose = true;
+        if (self.ws) { try { self.ws.close(); } catch (e) {} }
+        r(new Error("connect timeout"));
+      }
+    }, timeoutMs || 6000);
+  });
+};
+/* 连接假死（微信切后台/弱网时 socket 还开着但包发不出去）时强制重连 */
+MiniMQTT.prototype.forceReconnect = function () {
+  if (this.manualClose) return;
+  this._backoff = 200;
+  if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+  if (this.ws && (this.ws.readyState === 0 || this.ws.readyState === 1)) {
+    try { this.ws.close(); } catch (e) {}
+  } else if (!this.connected) {
+    this._open();
+  }
+};
+MiniMQTT.prototype.checkStale = function (ms) {
+  if (this.connected && this._lastSeen && Date.now() - this._lastSeen > ms) {
+    this.forceReconnect();
+    return true;
+  }
+  return false;
+};
+/* 网络恢复/切回前台时立刻重连，不等退避计时器 */
+MiniMQTT.prototype.reconnectNow = function () {
+  if (this.manualClose || this.connected) return;
+  if (this.ws && this.ws.readyState === 0) return; /* 正在连接中 */
+  if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+  this._backoff = 300;
+  this._open();
+};
+/* 切回前台/网络切换后探活：发一个心跳，超时没回音就判定假死强制重连。
+   比直接看 lastSeen 更准——后台时定时器被冻结，lastSeen 旧不代表连接死了。 */
+MiniMQTT.prototype.probe = function (timeoutMs) {
+  if (this.manualClose) return;
+  if (!this.connected) { this.reconnectNow(); return; }
+  var self = this, seenAt = this._lastSeen;
+  this._send(this._packet(0xC0, new Uint8Array(0)));
+  if (this._probeTimer) clearTimeout(this._probeTimer);
+  this._probeTimer = setTimeout(function () {
+    self._probeTimer = null;
+    if (!self.manualClose && self.connected && self._lastSeen <= seenAt) {
+      self.forceReconnect();
+    }
+  }, timeoutMs || 3000);
+};
+MiniMQTT.prototype._open = function () {
+  var self = this;
+  var ws;
+  try { ws = new WebSocket(this.url, "mqtt"); } catch (e) {
+    if (!this._everConnected && this._connectReject) {
+      var r = this._connectReject; this._connectResolve = null; this._connectReject = null;
+      this.manualClose = true;
+      r(e);
+    } else this._scheduleReconnect();
+    return;
+  }
+  ws.binaryType = "arraybuffer";
+  this.ws = ws;
+  if (this._watchdog) clearTimeout(this._watchdog);
+  this._watchdog = setTimeout(function () {
+    self._watchdog = null;
+    if (self.ws === ws && !self.connected) { try { ws.close(); } catch (e) {} }
+  }, 7000);
+  ws.onopen = function () {
+    var flags = 0x02;
+    var vh = [self._encStr("MQTT"), new Uint8Array([4, 0, 0, 20])];
+    var payload = [self._encStr(self.clientId)];
+    if (self.will) {
+      flags |= 0x04 | 0x08;
+      if (self.will.retain) flags |= 0x20;
+      payload.push(self._encStr(self.will.topic));
+      payload.push(self._encStr(self.will.payload));
+    }
+    vh[1][1] = flags;
+    self._send(self._packet(0x10, self._concat(vh.concat(payload))));
+  };
+  ws.onmessage = function (ev) {
+    self._lastSeen = Date.now();
+    var data = new Uint8Array(ev.data);
+    var merged = new Uint8Array(self.buf.length + data.length);
+    merged.set(self.buf, 0); merged.set(data, self.buf.length);
+    self.buf = merged;
+    self._drain();
+  };
+  ws.onclose = function () {
+    if (self.ws !== ws) return; /* 已被新连接取代的旧 socket */
+    self.connected = false;
+    if (self._watchdog) { clearTimeout(self._watchdog); self._watchdog = null; }
+    if (self._probeTimer) { clearTimeout(self._probeTimer); self._probeTimer = null; }
+    if (self._pingTimer) { clearInterval(self._pingTimer); self._pingTimer = null; }
+    if (self.onStatus) self.onStatus(false);
+    if (!self._everConnected && self._connectReject) {
+      /* 首次连接就失败：立刻报错让上层换通道/提示用户，不在后台静默重试 */
+      var r = self._connectReject; self._connectResolve = null; self._connectReject = null;
+      self.manualClose = true;
+      r(new Error("connect failed"));
+      return;
+    }
+    if (!self.manualClose) self._scheduleReconnect();
+  };
+  ws.onerror = function () { try { ws.close(); } catch (e) {} };
+};
+MiniMQTT.prototype._scheduleReconnect = function () {
+  var self = this;
+  if (this.manualClose || this._reconnectTimer) return;
+  /* 短退避 + 抖动：首次约 0.3 秒就重试，逐步拉长到 4 秒封顶，
+     短暂抖动能静默恢复，又不会在断网时疯狂重连耗电 */
+  var delay = Math.round(this._backoff * (0.8 + Math.random() * 0.4));
+  this._backoff = Math.min(4000, Math.max(450, this._backoff * 1.7));
+  this._reconnectTimer = setTimeout(function () {
+    self._reconnectTimer = null;
+    if (!self.manualClose) self._open();
+  }, delay);
+};
+MiniMQTT.prototype._drain = function () {
+  while (true) {
+    if (this.buf.length < 2) return;
+    var mult = 1, len = 0, pos = 1, digit;
+    do {
+      if (pos >= this.buf.length) return;
+      digit = this.buf[pos++];
+      len += (digit & 127) * mult;
+      mult *= 128;
+      if (mult > 128 * 128 * 128) { this.buf = new Uint8Array(0); return; }
+    } while (digit & 128);
+    if (this.buf.length < pos + len) return;
+    var header = this.buf[0];
+    var body = this.buf.slice(pos, pos + len);
+    this.buf = this.buf.slice(pos + len);
+    this._handle(header, body);
+  }
+};
+MiniMQTT.prototype._handle = function (header, body) {
+  var type = header >> 4;
+  if (type === 2) {
+    var rc = body[1];
+    if (rc === 0) {
+      this.connected = true;
+      this._backoff = 300;
+      if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; }
+      this._lastSeen = Date.now();
+      var self = this;
+      Object.keys(this.topics).forEach(function (t) { self._subscribeWire(t); });
+      /* 补发断线期间排队的消息（提问/回答/状态等），按原顺序 */
+      var queued = this._outbox;
+      this._outbox = [];
+      queued.forEach(function (bytes) { self._send(bytes); });
+      if (this._pingTimer) clearInterval(this._pingTimer);
+      this._pingTimer = setInterval(function () {
+        /* 弱网下连接可能假死：心跳 8 秒一次，20 秒收不到任何包就主动断开重连
+           （正常时心跳回音每 8 秒刷新 lastSeen，20 秒无回音基本可判定假死） */
+        if (Date.now() - self._lastSeen > 20000) {
+          if (self.ws) { try { self.ws.close(); } catch (e) {} }
+          return;
+        }
+        self._send(self._packet(0xC0, new Uint8Array(0)));
+      }, 8000);
+      if (this.onStatus) this.onStatus(true);
+      if (this.onConnect) this.onConnect();
+      if (this._everConnected && this.onReconnect) this.onReconnect();
+      this._everConnected = true;
+      if (this._connectResolve) {
+        var r = this._connectResolve; this._connectResolve = null; this._connectReject = null;
+        r();
+      }
+    } else if (this._connectReject) {
+      var rj = this._connectReject; this._connectResolve = null; this._connectReject = null;
+      rj(new Error("connack rc=" + rc));
+    }
+  } else if (type === 3) {
+    var qos = (header >> 1) & 3;
+    var tlen = (body[0] << 8) | body[1];
+    var topic = new TextDecoder().decode(body.slice(2, 2 + tlen));
+    var off = 2 + tlen;
+    if (qos > 0) {
+      var pid = (body[off] << 8) | body[off + 1];
+      off += 2;
+      if (qos === 1) this._send(this._packet(0x40, new Uint8Array([(pid >> 8) & 255, pid & 255])));
+    }
+    var payload = new TextDecoder().decode(body.slice(off));
+    if (this.onMessage) this.onMessage(topic, payload);
+  } else if (type === 4) {
+    /* PUBACK：服务器已确认收到 QoS 1 消息 */
+    var ackPid = (body[0] << 8) | body[1];
+    var waiter = this._ackWaiters[ackPid];
+    if (waiter) { delete this._ackWaiters[ackPid]; waiter(true); }
+  }
+};
+MiniMQTT.prototype._nextPid = function () {
+  var id = this.packetId;
+  this.packetId = this.packetId >= 65535 ? 1 : this.packetId + 1;
+  return id;
+};
+MiniMQTT.prototype._subscribeWire = function (topic) {
+  var pid = this._nextPid();
+  var body = this._concat([
+    new Uint8Array([(pid >> 8) & 255, pid & 255]),
+    this._encStr(topic),
+    new Uint8Array([1])
+  ]);
+  this._send(this._packet(0x82, body));
+};
+MiniMQTT.prototype.subscribe = function (topic) {
+  this.topics[topic] = true;
+  if (this.connected) this._subscribeWire(topic);
+};
+MiniMQTT.prototype.publish = function (topic, payload, opts) {
+  opts = opts || {};
+  var qos = opts.qos == null ? 1 : opts.qos;
+  var header = 0x30 | (qos << 1) | (opts.retain ? 1 : 0);
+  var parts = [this._encStr(topic)];
+  var pid = null;
+  if (qos > 0) {
+    pid = this._nextPid();
+    parts.push(new Uint8Array([(pid >> 8) & 255, pid & 255]));
+  }
+  parts.push(new TextEncoder().encode(payload));
+  var bytes = this._packet(header, this._concat(parts));
+  /* opts.onAck(ok)：QoS 1 时服务器确认送达回调 true，连接断开回调 false。
+     返回 packetId，调用方超时后可自行撤销等待。 */
+  if (pid != null && typeof opts.onAck === "function" &&
+      (this.connected || opts.queue !== false)) this._ackWaiters[pid] = opts.onAck;
+  if (this.connected && this._send(bytes)) return pid;
+  /* 没连上时排队等待补发（语音分片除外，断线后整条重传） */
+  if (!this.manualClose && opts.queue !== false) {
+    this._outbox.push(bytes);
+    if (this._outbox.length > 120) this._outbox.shift();
+  }
+  return pid;
+};
+MiniMQTT.prototype.disconnect = function () {
+  this.manualClose = true;
+  /* 还有没等到确认的消息：明确通知失败，不让调用方一直等 */
+  var waiters = this._ackWaiters;
+  this._ackWaiters = {};
+  Object.keys(waiters).forEach(function (k) { waiters[k](false); });
+  if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+  if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
+  if (this._probeTimer) { clearTimeout(this._probeTimer); this._probeTimer = null; }
+  if (this._watchdog) { clearTimeout(this._watchdog); this._watchdog = null; }
+  if (this.ws && this.ws.readyState === 1) {
+    this._send(this._packet(0xE0, new Uint8Array(0)));
+  }
+  if (this.ws) { try { this.ws.close(); } catch (e) {} }
+  this.connected = false;
+  this._outbox = [];
+};
+
+</script>
+<script>
+"use strict";
+/* ============================================================
+   数字炸弹 · 群聊小游戏（与「谁是卧底」「唬牌」同一标准）
+   房主端是权威状态源，经公共 MQTT over WebSocket 同步：
+   - muse-shuzizhadan/v1/<房间号>/down  房主广播公开状态（retained）
+   - muse-shuzizhadan/v1/<房间号>/up    玩家操作发给房主
+   炸弹数字只存在房主端内存里，公开状态不含明文，猜中才揭示。
+   双通道同时在线（国内通道优先），断线重连回座，猜数乐观显示+自动重试。
+   ============================================================ */
+function $(id){ return document.getElementById(id); }
+function esc(s){
+  return String(s == null ? "" : s).replace(/[&<>"]/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];
+  });
+}
+function shuffle(a){
+  a = a.slice();
+  for (var i = a.length - 1; i > 0; i--){
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+function randId(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+}
+var toastTimer = null;
+function toast(msg){
+  var el = $("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2800);
+}
+function copyText(text, okMsg){
+  function fallback(){
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch(e){}
+    document.body.removeChild(ta);
+    toast(ok ? okMsg : "复制失败，请长按文字手动复制");
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){ toast(okMsg); }, fallback);
+  } else fallback();
+}
+
+var BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt",
+  "wss://broker-cn.emqx.io:8084/mqtt"
+];
+var BROKER_TRY_ORDER = [3, 0, 1, 2]; /* 国内通道优先 */
+function brokerIdxForRoom(room){
+  var d = parseInt(String(room).charAt(0), 10);
+  return (d >= 1 && d <= BROKERS.length) ? d - 1 : 0;
+}
+function topicBase(room){ return "muse-shuzizhadan/v1/" + room + "/"; }
+var MAX_PLAYERS = 12, MIN_PLAYERS = 2;
+var AVATAR_COLORS = ["#e63b2e","#2563eb","#16a34a","#9333ea","#ea580c","#0891b2",
+  "#db2777","#65a30d","#4f46e5","#b45309","#0f766e","#be123c"];
+var AI_NAMES = ["电脑·阿炮","电脑·小雷","电脑·火药桶","电脑·引线","电脑·爆米花","电脑·拆弹手"];
+var AI_TAUNTS = ["我感觉快炸了…","别猜中间，危险！","这把我稳得很 😎","瑟瑟发抖","范围越来越小了！","谁会是那个倒霉蛋呢","我掐指一算…","千万别轮到我"];
+var EMOJIS = ["😂","😎","🤔","😱","👍","👏","🔥","💣"];
+
+/* ---------------- 会话与状态 ----------------
+   O.mode: "host" | "guest" | "ai"
+   O.host: 房主权威状态（含炸弹数字，永不广播）
+   O.view: 当前要渲染的公开状态（房主由 host 生成，客人来自广播） */
+var O = null;
+var pending = {};       /* eid -> {kind, num/text, ts, timer} 乐观显示+重试 */
+var lastBoomRound = 0;  /* 已播放爆炸特效的局号，避免重复 */
+var bubbleUntil = {};   /* playerId -> {text, until} 头像旁聊天气泡 */
+var bubbleTimer = null;
+
+function newPlayer(id, name, isHost, isAI){
+  return { id: id, name: name, isHost: !!isHost, isAI: !!isAI,
+    online: true, left: false, lastSeen: Date.now(),
+    dice: null, booms: 0, safes: 0 };
+}
+function newHostState(myId, myName){
+  return {
+    phase: "lobby", round: 0,
+    players: [newPlayer(myId, myName, true, false)],
+    order: [], direction: 1, turnPos: 0,
+    lo: 0, hi: 100, bomb: null, guessed: [], guessCount: 0,
+    loserId: null, diceWinnerId: null, diceNote: "",
+    messages: [], rejects: [], processed: {}
+  };
+}
+function sysMsg(host, text){
+  host.messages.push({ id: randId(), kind: "sys", text: text, ts: Date.now() });
+  trimMessages(host);
+}
+function trimMessages(host){
+  if (host.messages.length > 140) host.messages = host.messages.slice(-140);
+}
+function playerById(host, id){
+  for (var i = 0; i < host.players.length; i++)
+    if (host.players[i].id === id) return host.players[i];
+  return null;
+}
+function activePlayers(host){
+  return host.players.filter(function(p){ return !p.left; });
+}
+function currentPlayer(host){
+  if (!host.order.length) return null;
+  return playerById(host, host.order[host.turnPos % host.order.length]);
+}
+/* 公开视图：不含炸弹数字（爆炸后才揭示），不含内部字段 */
+function publicView(host){
+  var boom = host.phase === "boom";
+  return {
+    t: "state", v: 1, ts: Date.now(),
+    phase: host.phase, round: host.round,
+    players: host.players.map(function(p, i){
+      return { id: p.id, name: p.name, isHost: p.isHost, isAI: p.isAI,
+        online: p.online, left: p.left, color: i % AVATAR_COLORS.length,
+        dice: (host.phase === "dice" || host.phase === "diceDone") ? p.dice : null,
+        booms: p.booms, safes: p.safes };
+    }),
+    order: host.order.slice(), direction: host.direction,
+    turnId: (host.phase === "play" && currentPlayer(host)) ? currentPlayer(host).id : null,
+    lo: host.lo, hi: host.hi, guessCount: host.guessCount,
+    guessed: host.guessed.slice(),
+    loserId: boom ? host.loserId : null,
+    bomb: boom ? host.bomb : null,
+    diceWinnerId: host.diceWinnerId, diceNote: host.diceNote,
+    messages: host.messages.slice(-140),
+    rejects: host.rejects.slice(-12)
+  };
+}
+
+/* ---------------- 房主权威逻辑 ---------------- */
+function hostPublish(){
+  if (!O || O.mode === "guest" || !O.host) return;
+  O.view = publicView(O.host);
+  render();
+  if (O.mode === "host"){
+    var wire = JSON.stringify(O.view);
+    [O.mqtt, O.mqtt2].forEach(function(c){
+      if (c) c.publish(topicBase(O.room) + "down", wire, { qos: 1, retain: true });
+    });
+  }
+}
+function startRound(host){
+  var act = activePlayers(host);
+  host.round += 1;
+  host.phase = "dice";
+  host.bomb = Math.floor(Math.random() * 101); /* 0~100，只在房主端 */
+  host.lo = 0; host.hi = 100; host.guessed = []; host.guessCount = 0;
+  host.loserId = null; host.diceWinnerId = null; host.diceNote = "";
+  host.order = shuffle(act.map(function(p){ return p.id; }));
+  host.direction = Math.random() < 0.5 ? 1 : -1;
+  host.turnPos = 0;
+  host.players.forEach(function(p){ p.dice = null; });
+  host.messages = [];
+  sysMsg(host, "第 " + host.round + " 把开始！炸弹已藏好（0~100），每人掷两个骰子，点数最大者先发言。");
+  sysMsg(host, "座位顺序：" + host.order.map(function(id){
+    var p = playerById(host, id); return p ? p.name : "?";
+  }).join(" → ") + "（" + (host.direction === 1 ? "顺时针" : "逆时针") + "）");
+  hostPublish();
+  scheduleAI();
+}
+function rollDiceFor(host, player){
+  player.dice = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+  checkDiceDone(host);
+}
+function checkDiceDone(host){
+  if (host.phase !== "dice") return;
+  var act = activePlayers(host);
+  var waiting = act.filter(function(p){ return !p.dice; });
+  if (waiting.length){ hostPublish(); return; }
+  var best = -1;
+  act.forEach(function(p){ best = Math.max(best, p.dice[0] + p.dice[1]); });
+  var tied = act.filter(function(p){ return p.dice[0] + p.dice[1] === best; });
+  if (tied.length > 1){
+    host.diceNote = tied.map(function(p){ return p.name; }).join("、") +
+      " 都是 " + best + " 点，平局！这几位重新掷。";
+    sysMsg(host, "🎲 " + host.diceNote);
+    tied.forEach(function(p){ p.dice = null; });
+    hostPublish();
+    scheduleAI();
+    return;
+  }
+  var winner = tied[0];
+  host.diceWinnerId = winner.id;
+  host.diceNote = winner.name + " 以 " + best + " 点先发言！";
+  host.turnPos = host.order.indexOf(winner.id);
+  host.phase = "diceDone"; /* 先展示骰子结果，随后隐藏进入发言 */
+  sysMsg(host, "🎲 " + host.diceNote + " 范围 0~100，开始猜！");
+  hostPublish();
+  setTimeout(function(){
+    if (!O || !O.host || O.host !== host || host.phase !== "diceDone") return;
+    host.phase = "play";
+    host.players.forEach(function(p){ p.dice = null; }); /* 定完先手，骰子隐藏 */
+    hostPublish();
+    scheduleAI();
+  }, 2400);
+}
+function advanceTurn(host){
+  var n = host.order.length;
+  for (var step = 0; step < n; step++){
+    host.turnPos = ((host.turnPos + host.direction) % n + n) % n;
+    var p = currentPlayer(host);
+    if (p && !p.left) return;
+  }
+}
+function rejectGuess(host, eid, playerId, reason){
+  host.rejects.push({ eid: eid, playerId: playerId, reason: reason, ts: Date.now() });
+  if (host.rejects.length > 24) host.rejects = host.rejects.slice(-24);
+  hostPublish();
+}
+/* 猜数判定（房主权威）。返回 true 表示已受理 */
+function applyGuess(host, player, num, eid){
+  if (host.phase !== "play"){ rejectGuess(host, eid, player.id, "现在还不能猜"); return false; }
+  var cur = currentPlayer(host);
+  if (!cur || cur.id !== player.id){ rejectGuess(host, eid, player.id, "还没轮到你"); return false; }
+  if (!isFinite(num) || Math.floor(num) !== num || num < host.lo || num > host.hi){
+    rejectGuess(host, eid, player.id, "只能猜 " + host.lo + "~" + host.hi + " 之间的数"); return false;
+  }
+  if (host.guessed.indexOf(num) >= 0){
+    rejectGuess(host, eid, player.id, num + " 已经猜过了，换一个"); return false;
+  }
+  host.guessed.push(num);
+  host.guessCount += 1;
+  if (num === host.bomb){
+    host.phase = "boom";
+    host.loserId = player.id;
+    player.booms += 1;
+    activePlayers(host).forEach(function(p){ if (p.id !== player.id) p.safes += 1; });
+    host.messages.push({ id: eid || randId(), kind: "guess", fromId: player.id,
+      name: player.name, num: num, result: "boom", lo: host.lo, hi: host.hi, ts: Date.now() });
+    sysMsg(host, "💥 <b>" + esc(player.name) + "</b> 猜中炸弹数字 <b>" + host.bomb + "</b>，被炸飞了！其他人安全。");
+    trimMessages(host);
+    hostPublish();
+    return true;
+  }
+  var result;
+  if (num > host.bomb){ host.hi = num; result = "high"; }
+  else { host.lo = num; result = "low"; }
+  host.messages.push({ id: eid || randId(), kind: "guess", fromId: player.id,
+    name: player.name, num: num, result: result, lo: host.lo, hi: host.hi, ts: Date.now() });
+  trimMessages(host);
+  advanceTurn(host);
+  hostPublish();
+  scheduleAI();
+  return true;
+}
+function applyChat(host, player, text, eid){
+  text = String(text || "").trim().slice(0, 60);
+  if (!text) return;
+  host.messages.push({ id: eid || randId(), kind: "chat", fromId: player.id,
+    name: player.name, text: text, ts: Date.now() });
+  trimMessages(host);
+  hostPublish();
+}
+function endToLobby(host){
+  host.phase = "lobby";
+  host.bomb = null; host.loserId = null; host.diceWinnerId = null;
+  host.lo = 0; host.hi = 100; host.guessCount = 0; host.guessed = [];
+  host.players.forEach(function(p){ p.dice = null; });
+  sysMsg(host, "本场结束，回到大厅。房主可以重新开始。");
+  hostPublish();
+}
+
+/* ---------------- 电脑玩家（单机练习） ---------------- */
+var aiTimer = null;
+function scheduleAI(){
+  if (!O || O.mode !== "ai" || !O.host) return;
+  clearTimeout(aiTimer);
+  var host = O.host;
+  if (host.phase === "dice"){
+    var waitingAI = activePlayers(host).filter(function(p){ return p.isAI && !p.dice; });
+    if (waitingAI.length){
+      aiTimer = setTimeout(function(){
+        if (!O || O.host !== host || host.phase !== "dice") return;
+        rollDiceFor(host, waitingAI[0]);
+        scheduleAI();
+      }, 650 + Math.random() * 700);
+    }
+    return;
+  }
+  if (host.phase !== "play") return;
+  var cur = currentPlayer(host);
+  if (!cur || !cur.isAI) return;
+  aiTimer = setTimeout(function(){
+    if (!O || O.host !== host || host.phase !== "play") return;
+    var c = currentPlayer(host);
+    if (!c || !c.isAI) return;
+    if (Math.random() < 0.22){
+      applyChat(host, c, AI_TAUNTS[Math.floor(Math.random() * AI_TAUNTS.length)], randId());
+      scheduleAI();
+      return;
+    }
+    var options = [];
+    for (var n = host.lo; n <= host.hi; n++)
+      if (host.guessed.indexOf(n) < 0) options.push(n);
+    if (!options.length) return;
+    var pick;
+    var r = Math.random();
+    if (r < 0.45){ /* 偏中间，缩小得快 */
+      var mid = (host.lo + host.hi) / 2;
+      options.sort(function(a, b){ return Math.abs(a - mid) - Math.abs(b - mid); });
+      pick = options[Math.floor(Math.random() * Math.min(3, options.length))];
+    } else if (r < 0.75){ /* 随机 */
+      pick = options[Math.floor(Math.random() * options.length)];
+    } else { /* 偏边缘，苟一点 */
+      var edge = options.filter(function(n){
+        return n - host.lo <= 3 || host.hi - n <= 3;
+      });
+      pick = edge.length ? edge[Math.floor(Math.random() * edge.length)]
+                         : options[Math.floor(Math.random() * options.length)];
+    }
+    applyGuess(host, c, pick, randId());
+  }, 950 + Math.random() * 900);
+}
+
+/* ---------------- 联机：双通道 / 房主权威 / 重连回座 ---------------- */
+function setConn(state, text){
+  var el = $("conn");
+  el.className = "conn" + (state ? " " + state : "");
+  $("conn-text").textContent = text;
+}
+function updateConn(){
+  if (!O){ setConn("", "未连接"); return; }
+  if (O.mode === "ai"){ setConn("on", "单机练习"); return; }
+  var on = [O.mqtt, O.mqtt2].some(function(c){ return c && c.connected; });
+  setConn(on ? "on" : "bad", on ? (O.mode === "host" ? "房主在线" : "已连接") : "重连中…");
+}
+function sendUp(payload){
+  if (!O || O.mode !== "guest") return;
+  var wire = JSON.stringify(payload);
+  [O.mqtt, O.mqtt2].forEach(function(c){
+    if (c) c.publish(topicBase(O.room) + "up", wire, { qos: 1 });
+  });
+}
+function ensureFallback(){
+  if (!O || O.mode === "ai" || O.mqtt2) return;
+  var primary = brokerIdxForRoom(O.room);
+  var idx = BROKER_TRY_ORDER.filter(function(i){ return i !== primary; })[0];
+  var room = O.room, myId = O.myId, mode = O.mode;
+  var mqtt = new MiniMQTT(BROKERS[idx],
+    "szzd-" + (mode === "host" ? "h" : "p") + "-" + myId + "-b", null);
+  mqtt._brokerIdx = idx;
+  O.mqtt2 = mqtt;
+  wireConn(mqtt, room, mode);
+  mqtt.connect(7000).catch(function(){});
+}
+function wireConn(mqtt, room, mode){
+  var base = topicBase(room);
+  mqtt.onMessage = function(topic, payload){
+    if (!O || O.room !== room) return;
+    if (mode === "host" && topic === base + "up") handleUp(payload);
+    else if (mode === "guest" && topic === base + "down") handleDown(payload);
+    else if (mode === "host" && topic === base + "down"){
+      /* 建房碰撞检测在 createRoom 里单独处理 */
+      if (O._collisionCheck) O._collisionCheck(payload);
+    }
+  };
+  mqtt.onStatus = function(){ updateConn(); };
+  mqtt.onConnect = function(){
+    if (!O || O.room !== room) return;
+    if (mode === "host"){
+      mqtt.subscribe(base + "up");
+      hostPublish();
+    } else {
+      mqtt.subscribe(base + "down");
+      sendUp({ t: "join", id: O.myId, name: O.myName, eid: randId() });
+      resendPending();
+    }
+    updateConn();
+  };
+}
+function handleUp(payload){
+  if (!O || O.mode !== "host" || !O.host) return;
+  var host = O.host, m;
+  try { m = JSON.parse(payload); } catch(e){ return; }
+  if (!m || !m.t || !m.id) return;
+  if (m.eid){
+    if (host.processed[m.eid]) return; /* 双通道去重，同一动作只执行一次 */
+    host.processed[m.eid] = Date.now();
+    var keys = Object.keys(host.processed);
+    if (keys.length > 400) keys.slice(0, keys.length - 400).forEach(function(k){ delete host.processed[k]; });
+  }
+  if (m.t === "join"){
+    var p = playerById(host, m.id);
+    if (!p){
+      /* 同昵称回座：刷新/重连后认领原座位（含战绩） */
+      p = host.players.filter(function(x){
+        return x.name === m.name && !x.isHost && !x.online;
+      })[0] || null;
+      if (p){
+        var oldId = p.id; p.id = m.id;
+        host.order = host.order.map(function(id){ return id === oldId ? m.id : id; });
+        if (host.loserId === oldId) host.loserId = m.id;
+        if (host.diceWinnerId === oldId) host.diceWinnerId = m.id;
+      }
+    }
+    if (!p){
+      if (activePlayers(host).length >= MAX_PLAYERS){
+        sysMsg(host, "房间已满（" + MAX_PLAYERS + " 人），" + esc(m.name || "玩家") + " 没能加入。");
+        hostPublish(); return;
+      }
+      p = newPlayer(m.id, String(m.name || "玩家").slice(0, 10), false, false);
+      host.players.push(p);
+      if (host.phase !== "lobby" && host.order.indexOf(p.id) < 0){
+        /* 中途加入：排到发言顺序末尾，下一轮正式参与顺序重排 */
+        host.order.push(p.id);
+      }
+      sysMsg(host, "👋 <b>" + esc(p.name) + "</b> 加入了房间。");
+    } else {
+      var wasOff = !p.online || p.left;
+      p.online = true; p.left = false; p.lastSeen = Date.now();
+      if (host.order.indexOf(p.id) < 0 && host.phase !== "lobby") host.order.push(p.id);
+      if (wasOff) sysMsg(host, "👋 <b>" + esc(p.name) + "</b> 回到座位。");
+    }
+    p.lastSeen = Date.now();
+    hostPublish();
+    return;
+  }
+  var player = playerById(host, m.id);
+  if (!player) return;
+  player.lastSeen = Date.now();
+  if (!player.online){ player.online = true; hostPublish(); }
+  if (m.t === "hello"){ return; }
+  if (m.t === "roll"){
+    if (host.phase === "dice" && !player.dice && !player.left) rollDiceFor(host, player);
+    return;
+  }
+  if (m.t === "guess"){ applyGuess(host, player, Number(m.num), m.eid); return; }
+  if (m.t === "chat"){ applyChat(host, player, m.text, m.eid); return; }
+  if (m.t === "leave"){
+    player.left = true; player.online = false;
+    sysMsg(host, esc(player.name) + " 离开了房间。");
+    var cur = currentPlayer(host);
+    if (host.phase === "play" && cur && cur.id === player.id) advanceTurn(host);
+    if (host.phase === "dice") checkDiceDone(host);
+    if (activePlayers(host).length < MIN_PLAYERS && host.phase !== "lobby") endToLobby(host);
+    else hostPublish();
+    return;
+  }
+}
+function handleDown(payload){
+  if (!O || O.mode !== "guest") return;
+  var v;
+  try { v = JSON.parse(payload); } catch(e){ return; }
+  if (!v || v.t !== "state") return;
+  if (v.phase === "closed"){
+    toast("房主已离开，房间关闭");
+    leaveRoom(true);
+    return;
+  }
+  var prev = O.view;
+  if (prev && v.ts && prev.ts && v.ts < prev.ts) return; /* 双通道旧包丢弃 */
+  O.view = v;
+  O.joined = v.players.some(function(p){ return p.id === O.myId; });
+  /* 清掉已被房主受理的乐观消息；被拒绝的给出提示 */
+  var msgIds = {};
+  v.messages.forEach(function(m){ msgIds[m.id] = true; });
+  Object.keys(pending).forEach(function(eid){
+    if (msgIds[eid]) clearPending(eid);
+  });
+  (v.rejects || []).forEach(function(r){
+    if (r.playerId === O.myId && pending[r.eid]){
+      clearPending(r.eid);
+      toast(r.reason);
+    }
+  });
+  render();
+  updateConn();
+}
+function clearPending(eid){
+  if (pending[eid] && pending[eid].timer) clearInterval(pending[eid].timer);
+  delete pending[eid];
+}
+function resendPending(){
+  Object.keys(pending).forEach(function(eid){
+    sendUp(pending[eid].payload);
+  });
+}
+/* 乐观发送：先本地上屏，后台自动重试约 30 秒，房主受理后消失 */
+function sendAction(payload, optimistic){
+  if (!O) return;
+  if (O.mode === "host" || O.mode === "ai"){
+    var host = O.host;
+    var me = playerById(host, O.myId);
+    if (!me) return;
+    if (payload.t === "guess"){
+      var ok = applyGuess(host, me, payload.num, payload.eid);
+      if (!ok){
+        var r = host.rejects[host.rejects.length - 1];
+        if (r && r.eid === payload.eid) toast(r.reason);
+      }
+    } else if (payload.t === "chat") applyChat(host, me, payload.text, payload.eid);
+    else if (payload.t === "roll"){
+      if (host.phase === "dice" && !me.dice) rollDiceFor(host, me);
+    }
+    return;
+  }
+  pending[payload.eid] = { payload: payload, optimistic: optimistic, ts: Date.now(), tries: 0 };
+  sendUp(payload);
+  render();
+  pending[payload.eid].timer = setInterval(function(){
+    var p = pending[payload.eid];
+    if (!p) return;
+    p.tries += 1;
+    if (p.tries > 12){ /* 约 30 秒仍未送达 */
+      clearPending(payload.eid);
+      toast("网络不太顺，这条没送达，请再发一次");
+      render();
+      return;
+    }
+    sendUp(p.payload);
+  }, 2500);
+}
+
+/* ---------------- 建房 / 加入 / 单机 / 离开 ---------------- */
+function myNameOrToast(){
+  var name = $("my-name").value.trim();
+  if (!name){ toast("先填个昵称"); $("my-name").focus(); return null; }
+  return name.slice(0, 10);
+}
+function showNetError(msg, retryFn){
+  var box = $("net-box");
+  box.innerHTML = esc(msg) + ' <button type="button" class="btn ghost" id="net-retry" style="min-height:38px;padding:6px 14px;margin-left:6px">重试</button>';
+  box.classList.add("show");
+  $("net-retry").onclick = function(){ box.classList.remove("show"); retryFn(); };
+}
+function enterGame(){
+  $("home-screen").style.display = "none";
+  $("game-screen").style.display = "block";
+  window.scrollTo(0, 0);
+  render();
+  updateConn();
+}
+function startHeartbeat(){
+  stopHeartbeat();
+  O.heartbeat = setInterval(function(){
+    if (!O) return;
+    if (O.mode === "guest"){
+      sendUp({ t: "hello", id: O.myId, name: O.myName });
+      if (!O.joined) sendUp({ t: "join", id: O.myId, name: O.myName, eid: randId() });
+    } else if (O.mode === "host" && O.host){
+      var changed = false, now = Date.now();
+      O.host.players.forEach(function(p){
+        if (!p.isHost && p.online && now - p.lastSeen > 45000){
+          p.online = false; changed = true;
+          sysMsg(O.host, esc(p.name) + " 掉线了（重新加入可回座，房主也可跳过 TA 的回合）。");
+        }
+      });
+      if (changed) hostPublish();
+      else { /* 定期刷新 retained 状态，方便迟到/重连的人拿到最新局面 */
+        var wire = JSON.stringify(publicView(O.host));
+        [O.mqtt, O.mqtt2].forEach(function(c){
+          if (c && c.connected) c.publish(topicBase(O.room) + "down", wire, { qos: 1, retain: true });
+        });
+      }
+    }
+  }, 12000);
+}
+function stopHeartbeat(){
+  if (O && O.heartbeat) clearInterval(O.heartbeat);
+}
+function createRoom(name, tryPos){
+  tryPos = tryPos || 0;
+  if (tryPos >= BROKER_TRY_ORDER.length){
+    showNetError("几个联机通道都连不上，可能是当前网络拦截了联机连接。可以换个网络（比如关掉 Wi-Fi 用流量）重试，或者先玩单机练习。",
+      function(){ createRoom(name, 0); });
+    $("create-btn").disabled = false; $("create-btn").textContent = "创建房间（当房主）";
+    return;
+  }
+  var brokerIdx = BROKER_TRY_ORDER[tryPos];
+  var suffix = String(Math.floor(Math.random() * 100000));
+  while (suffix.length < 5) suffix = "0" + suffix;
+  var room = String(brokerIdx + 1) + suffix; /* 首位编码主通道，国内通道优先 */
+  var base = topicBase(room);
+  var myId = randId();
+  var closed = JSON.stringify({ t: "state", phase: "closed", ts: Date.now() });
+  var mqtt = new MiniMQTT(BROKERS[brokerIdx], "szzd-h-" + myId,
+    { topic: base + "down", payload: closed, retain: true });
+  mqtt._brokerIdx = brokerIdx;
+  var collision = false;
+  O = { mode: "host", room: room, myId: myId, myName: name, mqtt: mqtt, mqtt2: null,
+        host: newHostState(myId, name), view: null, joined: true,
+        _collisionCheck: function(payload){
+          try {
+            var st = JSON.parse(payload);
+            if (st && st.phase && st.phase !== "closed" && st.ts &&
+                Date.now() - st.ts < 30 * 60 * 1000 &&
+                st.players && st.players.length &&
+                !st.players.some(function(p){ return p.id === myId; })) collision = true;
+          } catch(e){}
+        } };
+  wireConn(mqtt, room, "host");
+  mqtt.connect(tryPos === 0 ? 4500 : 6500).then(function(){
+    mqtt.subscribe(base + "down");
+    mqtt.subscribe(base + "up");
+    return new Promise(function(r){ setTimeout(r, 400); });
+  }).then(function(){
+    if (collision){ /* 房间号撞了，换一个 */
+      try { mqtt.disconnect(); } catch(e){}
+      O = null;
+      createRoom(name, tryPos);
+      return;
+    }
+    O._collisionCheck = null;
+    $("create-btn").disabled = false; $("create-btn").textContent = "创建房间（当房主）";
+    $("net-box").classList.remove("show");
+    sysMsg(O.host, "<b>" + esc(name) + "</b> 创建了房间，把房间号发到群里喊朋友入座吧。");
+    enterGame();
+    hostPublish();
+    ensureFallback(); /* 双通道同时在线 */
+    startHeartbeat();
+  }).catch(function(){
+    try { mqtt.disconnect(); } catch(e){}
+    O = null;
+    createRoom(name, tryPos + 1);
+  });
+}
+function joinRoom(name, room, tryPos){
+  var brokerIdx = brokerIdxForRoom(room);
+  var base = topicBase(room);
+  var myId = randId();
+  var mqtt = new MiniMQTT(BROKERS[brokerIdx], "szzd-p-" + myId, null);
+  mqtt._brokerIdx = brokerIdx;
+  O = { mode: "guest", room: room, myId: myId, myName: name, mqtt: mqtt, mqtt2: null,
+        host: null, view: null, joined: false };
+  wireConn(mqtt, room, "guest");
+  var joinTimer = null;
+  mqtt.connect(6500).then(function(){
+    mqtt.subscribe(base + "down");
+    sendUp({ t: "join", id: myId, name: name, eid: randId() });
+    ensureFallback();
+    startHeartbeat();
+    enterGame();
+    toast("正在加入房间 " + room + "…");
+    joinTimer = setTimeout(function(){
+      if (O && O.mode === "guest" && !O.view){
+        showNetError("没等到房主回应：房间号可能不对，或者房主已经离开。可以核对房间号后重试。",
+          function(){ leaveRoom(true); });
+        toast("房间没回应，请核对房间号");
+      }
+    }, 9000);
+    O._joinTimer = joinTimer;
+    $("join-btn").disabled = false; $("join-btn").textContent = "加入";
+  }).catch(function(){
+    try { mqtt.disconnect(); } catch(e){}
+    O = null;
+    $("join-btn").disabled = false; $("join-btn").textContent = "加入";
+    showNetError("联机通道连不上，可能是当前网络拦截了联机连接。可以换个网络（比如关掉 Wi-Fi 用流量）重试。",
+      function(){ $("join-btn").onclick(); });
+  });
+}
+function startAI(name, aiCount){
+  var myId = randId();
+  var host = newHostState(myId, name);
+  for (var i = 0; i < aiCount; i++)
+    host.players.push(newPlayer("ai-" + i + "-" + randId(), AI_NAMES[i % AI_NAMES.length], false, true));
+  O = { mode: "ai", room: null, myId: myId, myName: name, mqtt: null, mqtt2: null,
+        host: host, view: null, joined: true };
+  sysMsg(host, "单机练习开局：你和 " + aiCount + " 位电脑玩家一起拆弹。");
+  enterGame();
+  startRound(host);
+}
+function leaveRoom(silent){
+  if (!O) return;
+  var wasHost = O.mode === "host", room = O.room;
+  stopHeartbeat();
+  clearTimeout(aiTimer);
+  Object.keys(pending).forEach(clearPending);
+  if (O.mode === "guest") sendUp({ t: "leave", id: O.myId, eid: randId() });
+  if (wasHost && O.mqtt){
+    var closed = JSON.stringify({ t: "state", phase: "closed", ts: Date.now() });
+    [O.mqtt, O.mqtt2].forEach(function(c){
+      if (c) c.publish(topicBase(room) + "down", closed, { qos: 1, retain: true });
+    });
+  }
+  [O.mqtt, O.mqtt2].forEach(function(c){ if (c) try { c.disconnect(); } catch(e){} });
+  O = null;
+  lastBoomRound = 0;
+  $("boom-overlay").classList.remove("show");
+  $("game-screen").style.display = "none";
+  $("home-screen").style.display = "block";
+  setConn("", "未连接");
+  if (!silent) toast("已离开房间");
+  window.scrollTo(0, 0);
+}
+document.addEventListener("visibilitychange", function(){
+  if (document.visibilityState !== "visible" || !O) return;
+  /* 切后台/锁屏回来：检查假死连接并快速恢复 */
+  [O.mqtt, O.mqtt2].forEach(function(c){
+    if (c && c.checkStale) c.checkStale(20000);
+  });
+  if (O.mode === "guest"){
+    sendUp({ t: "join", id: O.myId, name: O.myName, eid: randId() });
+    resendPending();
+  }
+  if (O.mode === "host") hostPublish();
+});
+
+/* ---------------- 渲染 ---------------- */
+function avatarHTML(p, size){
+  var color = AVATAR_COLORS[(p.color || 0) % AVATAR_COLORS.length];
+  var ch = p.isAI ? "🤖" : esc(String(p.name || "?").charAt(0));
+  return '<div class="avatar" style="background:' + color +
+    (size ? ";width:" + size + "px;height:" + size + "px" : "") + '">' + ch + "</div>";
+}
+function dieHTML(v, rolling){
+  if (!v) return '<div class="die empty"></div>';
+  var map = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
+  var cells = "";
+  for (var i = 0; i < 9; i++){
+    var on = map[v].indexOf(i) >= 0;
+    cells += "<i" + (on ? ' class="on' + (v === 1 ? " red" : "") + '"' : "") + "></i>";
+  }
+  return '<div class="die' + (rolling ? " rolling" : "") + '">' + cells + "</div>";
+}
+var lastBoardKey = "";
+function render(){
+  if (!O) return;
+  var v = O.view;
+  var isHostLike = O.mode === "host" || O.mode === "ai";
+  $("board-room").textContent = O.mode === "ai" ? "单机练习" : "房间 " + O.room;
+  if (!v){
+    $("turn-line").innerHTML = '<span class="meta">正在连接房间…</span>';
+    return;
+  }
+  var me = v.players.filter(function(p){ return p.id === O.myId; })[0];
+  var turnP = v.players.filter(function(p){ return p.id === v.turnId; })[0];
+  var myTurn = v.phase === "play" && v.turnId === O.myId;
+
+  /* 上半块：炸弹 + 范围 */
+  var ball = $("bomb-ball");
+  if (v.phase === "boom"){
+    ball.textContent = v.bomb;
+    ball.classList.add("boomed");
+  } else {
+    ball.textContent = v.phase === "lobby" ? "💣" : "?";
+    ball.classList.remove("boomed");
+  }
+  $("range-lo").textContent = v.lo;
+  $("range-hi").textContent = v.hi;
+  var live = $("range-live");
+  var width = Math.max(1.5, v.hi - v.lo);
+  live.style.left = v.lo + "%";
+  live.style.width = width + "%";
+  live.className = "range-live" + (width <= 12 ? " hot" : width <= 32 ? " warm" : "");
+
+  var tl = "";
+  if (v.phase === "lobby") tl = '<span class="meta">大厅等待中 · ' + v.players.filter(function(p){return !p.left;}).length + " 人已入座</span>";
+  else if (v.phase === "dice") tl = '<span>🎲 掷骰定先手</span><span class="meta">第 ' + v.round + " 把 · 每人两个骰子，点数最大者先发言</span>";
+  else if (v.phase === "diceDone") tl = '<span class="who">' + esc(v.diceNote || "") + '</span><span class="meta">骰子马上隐藏…</span>';
+  else if (v.phase === "play"){
+    tl = myTurn ? '<span class="who">轮到你了，小心！</span>'
+      : '<span>轮到 <span class="who">' + esc(turnP ? turnP.name : "?") + "</span> 猜</span>";
+    tl += '<span class="meta">第 ' + v.round + " 把 · 已猜 " + v.guessCount + " 次 · " +
+      (v.direction === 1 ? "顺时针" : "逆时针") + "</span>";
+  } else if (v.phase === "boom"){
+    var loser = v.players.filter(function(p){ return p.id === v.loserId; })[0];
+    tl = '<span class="who">💥 ' + esc(loser ? loser.name : "?") + " 被炸飞了！</span>" +
+      '<span class="meta">第 ' + v.round + " 把 · 共猜 " + v.guessCount + " 次</span>";
+  }
+  $("turn-line").innerHTML = tl;
+
+  /* 骰子区（定完先手后隐藏） */
+  var dz = $("dice-zone");
+  if (v.phase === "dice" || v.phase === "diceDone"){
+    dz.classList.remove("hidden");
+    dz.innerHTML = '<div class="dice-grid">' + v.players.filter(function(p){ return !p.left; }).map(function(p){
+      var d = p.dice;
+      return '<div class="dice-cell' + (v.diceWinnerId === p.id ? " winner" : "") + '">' +
+        '<div class="dice-pair">' + dieHTML(d ? d[0] : null, !!d) + dieHTML(d ? d[1] : null, !!d) + "</div>" +
+        '<div class="dn">' + esc(p.name) + (p.id === O.myId ? "（我）" : "") + "</div>" +
+        '<div class="dt">' + (d ? (d[0] + d[1]) + " 点" : "等待掷骰…") + "</div></div>";
+    }).join("") + "</div>" +
+    (v.diceNote && v.phase === "dice" ? '<div style="text-align:center;margin-top:8px;color:#ffd9d4;font-size:13px">' + esc(v.diceNote) + "</div>" : "");
+  } else {
+    dz.classList.add("hidden");
+    dz.innerHTML = "";
+  }
+
+  /* 玩家条（含头像旁聊天气泡） */
+  var now = Date.now();
+  $("players").innerHTML = v.players.filter(function(p){ return !p.left; }).map(function(p){
+    var bub = bubbleUntil[p.id];
+    return '<div class="pchip' + (v.turnId === p.id && v.phase === "play" ? " turn" : "") +
+      (!p.online && !p.isAI ? " off" : "") + (v.loserId === p.id ? " loser" : "") + '">' +
+      (bub && bub.until > now ? '<div class="chat-bubble">' + esc(bub.text) + "</div>" : "") +
+      avatarHTML(p) +
+      '<span class="nm">' + esc(p.name) + (p.id === O.myId ? "（我）" : "") + "</span>" +
+      '<span class="st">' + (p.isHost && O.mode !== "ai" ? "房主 · " : "") +
+      "💥" + p.booms + " 🛡" + p.safes + (!p.online && !p.isAI ? " · 掉线" : "") + "</span></div>";
+  }).join("");
+
+  /* 大厅卡 */
+  var inLobby = v.phase === "lobby";
+  $("lobby-card").classList.toggle("hidden", !inLobby);
+  $("board-card").classList.toggle("hidden", inLobby);
+  if (inLobby){
+    $("room-code").textContent = O.room || "单机";
+    $("lobby-players").innerHTML = v.players.filter(function(p){ return !p.left; }).map(function(p){
+      return '<div class="lp">' + avatarHTML(p) + '<span class="nm">' + esc(p.name) +
+        (p.id === O.myId ? "（我）" : "") + '</span><span class="badge">' +
+        (p.isHost ? "👑 房主" : p.online ? "已入座" : "掉线") +
+        " · 💥" + p.booms + " 🛡" + p.safes + "</span></div>";
+    }).join("");
+    var canStart = isHostLike && v.players.filter(function(p){ return !p.left; }).length >= MIN_PLAYERS;
+    $("start-btn").classList.toggle("hidden", !isHostLike);
+    $("start-btn").disabled = !canStart;
+    $("start-btn").textContent = canStart ? "开始游戏（掷骰定先手）" : "至少 " + MIN_PLAYERS + " 人才能开始";
+    $("lobby-wait").classList.toggle("hidden", isHostLike);
+    $("copy-invite").classList.toggle("hidden", O.mode === "ai");
+  }
+
+  /* 发言板 */
+  renderBoard(v);
+
+  /* 输入区状态 */
+  $("guess-btn").disabled = !myTurn;
+  $("guess-input").disabled = !myTurn;
+  $("guess-input").placeholder = myTurn ? ("猜 " + v.lo + "~" + v.hi + " 之间的数") : "等轮到你再猜";
+  $("turn-hint").innerHTML =
+    v.phase === "play" ? (myTurn
+      ? "轮到你了！在 <b>" + v.lo + "~" + v.hi + "</b> 里猜一个，猜中炸弹就被炸飞"
+      : "等 <b>" + esc(turnP ? turnP.name : "?") + "</b> 猜，你可以先聊天") :
+    v.phase === "dice" ? "先掷骰子定先手" :
+    v.phase === "boom" ? "本局结束" : "";
+  if (myTurn && $("tab-chat").classList.contains("sel")) switchTab("guess");
+
+  /* 掷骰 / 房主辅助按钮 */
+  var needRoll = v.phase === "dice" && me && !me.dice && !me.isAI;
+  $("roll-btn").style.display = needRoll ? "" : "none";
+  var help = $("host-help-btn");
+  if (isHostLike && v.phase === "dice" &&
+      v.players.some(function(p){ return !p.left && !p.dice && p.id !== O.myId; })){
+    help.classList.remove("hidden");
+    help.textContent = "🎲 帮未掷的人代掷";
+    help.onclick = function(){
+      O.host.players.forEach(function(p){
+        if (!p.left && !p.dice && p.id !== O.myId)
+          p.dice = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+      });
+      checkDiceDone(O.host);
+      scheduleAI();
+    };
+  } else if (isHostLike && v.phase === "play" && turnP && turnP.id !== O.myId && !turnP.isAI){
+    help.classList.remove("hidden");
+    help.textContent = "⏭ 跳过 " + turnP.name;
+    help.onclick = function(){
+      sysMsg(O.host, "房主跳过了 <b>" + esc(turnP.name) + "</b> 的回合。");
+      advanceTurn(O.host);
+      hostPublish();
+      scheduleAI();
+    };
+  } else {
+    help.classList.add("hidden");
+  }
+
+  /* 结果卡 */
+  var showResult = v.phase === "boom";
+  $("result-card").classList.toggle("hidden", !showResult);
+  if (showResult){
+    var loser2 = v.players.filter(function(p){ return p.id === v.loserId; })[0];
+    $("result-title").textContent = "💥 " + (loser2 ? loser2.name : "?") + " 被炸飞了！";
+    $("result-body").innerHTML =
+      '<p class="hint" style="margin:0">炸弹数字是 <b style="color:var(--red);font-size:18px">' + v.bomb +
+      "</b>，本把共猜了 " + v.guessCount + " 次。累计战绩：</p>" +
+      '<table class="stats"><tr><th>玩家</th><th>💥 被炸</th><th>🛡 安全</th></tr>' +
+      v.players.filter(function(p){ return !p.left; }).slice()
+        .sort(function(a, b){ return a.booms - b.booms || b.safes - a.safes; })
+        .map(function(p){
+          return "<tr><td>" + esc(p.name) + (p.id === O.myId ? "（我）" : "") +
+            (p.id === v.loserId ? " 💥" : "") + "</td><td>" + p.booms + "</td><td>" + p.safes + "</td></tr>";
+        }).join("") + "</table>";
+    $("next-btn").classList.toggle("hidden", !isHostLike);
+    $("end-btn").classList.toggle("hidden", !isHostLike);
+    $("result-wait").classList.toggle("hidden", isHostLike);
+    if (lastBoomRound !== v.round){
+      lastBoomRound = v.round;
+      playBoom(v, loser2);
+    }
+  }
+}
+function renderBoard(v){
+  var board = $("board");
+  var nearBottom = board.scrollHeight - board.scrollTop - board.clientHeight < 140;
+  var pendList = Object.keys(pending).map(function(eid){ return pending[eid]; })
+    .filter(function(p){ return p.optimistic; });
+  var key = v.messages.length + "|" + (v.messages.length ? v.messages[v.messages.length - 1].id : "") +
+    "|" + pendList.length + "|" + v.phase;
+  /* 新聊天 → 头像旁气泡 */
+  var last = v.messages[v.messages.length - 1];
+  if (last && last.kind === "chat" && last.id !== renderBoard._lastChatId){
+    renderBoard._lastChatId = last.id;
+    bubbleUntil[last.fromId] = { text: last.text, until: Date.now() + 4600 };
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(render, 4700);
+    setTimeout(render, 30);
+  }
+  if (key === lastBoardKey) return;
+  lastBoardKey = key;
+  var byId = {};
+  v.players.forEach(function(p){ byId[p.id] = p; });
+  function msgHTML(m, isPending){
+    if (m.kind === "sys")
+      return '<div class="msg sys"><div class="sys-pill">' + m.text + "</div></div>";
+    var mine = m.fromId === O.myId;
+    var p = byId[m.fromId] || { name: m.name, color: 0, isAI: false };
+    var body;
+    if (m.kind === "guess"){
+      var res = m.result === "pending" ? "发送中…"
+        : m.result === "boom" ? "💥 猜中了！炸弹就是它！"
+        : m.result === "high" ? "太大了，范围变成 <b>" + m.lo + "~" + m.hi + "</b>"
+        : "太小了，范围变成 <b>" + m.lo + "~" + m.hi + "</b>";
+      body = '<div class="gnum">' + m.num + '</div><div class="gres">' + res + "</div>";
+    } else {
+      body = esc(m.text);
+    }
+    return '<div class="msg' + (mine ? " me" : "") + '">' + avatarHTML(p) +
+      '<div class="col"><div class="who">' + esc(m.name) + (mine ? "（我）" : "") + "</div>" +
+      '<div class="bubble' + (isPending ? " pending" : "") + '">' + body +
+      (isPending ? '<div class="send-state">发送中…</div>' : "") + "</div></div></div>";
+  }
+  var html = v.messages.map(function(m){ return msgHTML(m, false); }).join("");
+  html += pendList.map(function(p){ return msgHTML(p.optimistic, true); }).join("");
+  if (!html) html = '<div class="msg sys"><div class="sys-pill">发言板空空的，等开局后大家的猜数会出现在这里</div></div>';
+  board.innerHTML = html;
+  if (nearBottom || pendList.length) board.scrollTop = board.scrollHeight;
+}
+
+/* ---------------- 爆炸特效 ---------------- */
+var audioCtx = null;
+function boomSound(){
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime;
+    var dur = 0.9, buf = audioCtx.createBuffer(1, audioCtx.sampleRate * dur, audioCtx.sampleRate);
+    var data = buf.getChannelData(0);
+    for (var i = 0; i < data.length; i++)
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.2);
+    var src = audioCtx.createBufferSource(); src.buffer = buf;
+    var filter = audioCtx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(900, t);
+    filter.frequency.exponentialRampToValueAtTime(60, t + dur);
+    var gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.9, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+    src.start(t);
+  } catch(e){}
+}
+function playBoom(v, loser){
+  var overlay = $("boom-overlay");
+  $("boom-title").textContent = loser && loser.id === O.myId ? "你被炸飞了！" : "炸了！";
+  $("boom-num").textContent = v.bomb;
+  $("boom-sub").textContent = (loser ? loser.name : "?") + " 猜中炸弹数字 " + v.bomb +
+    "，其他人安全 🛡";
+  var isHostLike = O.mode === "host" || O.mode === "ai";
+  $("boom-next").style.display = isHostLike ? "" : "none";
+  overlay.classList.add("show");
+  document.body.classList.remove("shaking");
+  void document.body.offsetWidth;
+  document.body.classList.add("shaking");
+  if (navigator.vibrate) navigator.vibrate([120, 60, 220]);
+  boomSound();
+  var canvas = $("boom-canvas"), ctx = canvas.getContext("2d");
+  var W = canvas.width = window.innerWidth, H = canvas.height = window.innerHeight;
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var cx = W / 2, cy = H / 2;
+  var colors = ["#ffd166", "#ff7a45", "#e63b2e", "#fff3e0", "#f59e0b"];
+  var parts = [], i;
+  var count = reduced ? 40 : 220;
+  for (i = 0; i < count; i++){
+    var ang = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 13;
+    parts.push({ x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 2,
+      r: 2 + Math.random() * 6, c: colors[i % colors.length], life: 1,
+      decay: 0.008 + Math.random() * 0.014, rot: Math.random() * Math.PI });
+  }
+  var start = performance.now();
+  function frame(now){
+    if (!overlay.classList.contains("show")) return;
+    var t = (now - start) / 1000;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(20,8,4," + Math.min(0.72, t * 2.2) + ")";
+    ctx.fillRect(0, 0, W, H);
+    /* 冲击波 */
+    if (t < 0.9){
+      ctx.beginPath();
+      ctx.arc(cx, cy, t * Math.max(W, H) * 0.75, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255,209,102," + (0.85 * (1 - t / 0.9)) + ")";
+      ctx.lineWidth = 26 * (1 - t / 0.9) + 2;
+      ctx.stroke();
+    }
+    /* 火球 */
+    if (t < 0.55){
+      var fr = 60 + t * 520;
+      var grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, fr);
+      grad.addColorStop(0, "rgba(255,255,240," + (0.95 - t) + ")");
+      grad.addColorStop(0.35, "rgba(255,176,32," + (0.8 - t * 1.1) + ")");
+      grad.addColorStop(1, "rgba(230,59,46,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(cx, cy, fr, 0, Math.PI * 2); ctx.fill();
+    }
+    var alive = false;
+    parts.forEach(function(p){
+      if (p.life <= 0) return;
+      alive = true;
+      p.x += p.vx; p.y += p.vy; p.vy += 0.22; p.vx *= 0.985; p.life -= p.decay; p.rot += 0.12;
+      ctx.save();
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+      ctx.restore();
+    });
+    ctx.globalAlpha = 1;
+    if (alive || t < 1) requestAnimationFrame(frame);
+    else { /* 碎片落完后保留暗底，卡片可读 */
+      ctx.fillStyle = "rgba(20,8,4,0.72)"; ctx.fillRect(0, 0, W, H);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+$("boom-close").onclick = function(){ $("boom-overlay").classList.remove("show"); };
+$("boom-next").onclick = function(){
+  $("boom-overlay").classList.remove("show");
+  if (O && O.host) startRound(O.host);
+};
+
+/* ---------------- 界面接线 ---------------- */
+function switchTab(which){
+  $("tab-guess").classList.toggle("sel", which === "guess");
+  $("tab-chat").classList.toggle("sel", which === "chat");
+  $("guess-row").classList.toggle("hidden", which !== "guess");
+  $("chat-row").classList.toggle("hidden", which !== "chat");
+}
+$("tab-guess").onclick = function(){ switchTab("guess"); };
+$("tab-chat").onclick = function(){ switchTab("chat"); };
+
+$("emoji-row").innerHTML = EMOJIS.map(function(e){
+  return '<button type="button" data-emoji="' + e + '" aria-label="发送表情 ' + e + '">' + e + "</button>";
+}).join("");
+$("emoji-row").addEventListener("click", function(ev){
+  var btn = ev.target.closest ? ev.target.closest("[data-emoji]") : null;
+  if (!btn || !O) return;
+  sendChat(btn.getAttribute("data-emoji"));
+});
+function sendChat(text){
+  text = String(text || "").trim().slice(0, 60);
+  if (!text || !O) return;
+  var eid = randId();
+  sendAction({ t: "chat", id: O.myId, text: text, eid: eid },
+    { id: eid, kind: "chat", fromId: O.myId, name: O.myName, text: text, ts: Date.now() });
+}
+$("chat-btn").onclick = function(){
+  sendChat($("chat-input").value);
+  $("chat-input").value = "";
+};
+$("chat-input").addEventListener("keydown", function(e){
+  if (e.key === "Enter") $("chat-btn").onclick();
+});
+function doGuess(){
+  if (!O || !O.view) return;
+  var v = O.view;
+  if (v.phase !== "play" || v.turnId !== O.myId){ toast("还没轮到你"); return; }
+  var raw = $("guess-input").value.trim();
+  if (raw === ""){ toast("先输入一个数"); return; }
+  var num = Number(raw);
+  if (!isFinite(num) || Math.floor(num) !== num){ toast("请输入整数"); return; }
+  if (num < v.lo || num > v.hi){
+    toast("只能猜 " + v.lo + "~" + v.hi + " 之间的数，越界不算一轮");
+    return;
+  }
+  if (v.guessed.indexOf(num) >= 0){ toast(num + " 已经猜过了，换一个"); return; }
+  $("guess-input").value = "";
+  var eid = randId();
+  sendAction({ t: "guess", id: O.myId, num: num, eid: eid },
+    { id: eid, kind: "guess", fromId: O.myId, name: O.myName, num: num,
+      result: "pending", lo: v.lo, hi: v.hi, ts: Date.now() });
+}
+$("guess-btn").onclick = doGuess;
+$("guess-input").addEventListener("keydown", function(e){
+  if (e.key === "Enter") doGuess();
+});
+$("roll-btn").onclick = function(){
+  if (!O) return;
+  sendAction({ t: "roll", id: O.myId, eid: randId() }, null);
+};
+$("start-btn").onclick = function(){
+  if (O && O.host) startRound(O.host);
+};
+$("next-btn").onclick = function(){
+  if (O && O.host) startRound(O.host);
+};
+$("end-btn").onclick = function(){
+  if (O && O.host) endToLobby(O.host);
+};
+$("leave-btn").onclick = function(){ leaveRoom(false); };
+$("copy-invite").onclick = function(){
+  if (!O || !O.room) return;
+  copyText("【数字炸弹】来一起玩！0~100 藏着一颗炸弹，轮流猜数，谁猜中谁被炸飞 💥\n" +
+    "打开游戏链接，输入房间号 " + O.room + " 就能入座，不用下载、不用登录。",
+    "邀请文字已复制，去群里粘贴");
+};
+$("create-btn").onclick = function(){
+  var name = myNameOrToast();
+  if (!name) return;
+  $("create-btn").disabled = true;
+  $("create-btn").textContent = "正在建房…";
+  $("net-box").classList.remove("show");
+  createRoom(name, 0);
+};
+$("join-btn").onclick = function(){
+  var name = myNameOrToast();
+  if (!name) return;
+  var room = $("join-code").value.trim();
+  if (!/^\d{6}$/.test(room)){ toast("房间号是 6 位数字"); $("join-code").focus(); return; }
+  $("join-btn").disabled = true;
+  $("join-btn").textContent = "加入中…";
+  $("net-box").classList.remove("show");
+  joinRoom(name, room);
+};
+var aiCount = 3;
+function renderAiCount(){
+  $("ai-n").textContent = aiCount;
+  $("ai-total").textContent = aiCount + 1;
+}
+$("ai-minus").onclick = function(){ aiCount = Math.max(1, aiCount - 1); renderAiCount(); };
+$("ai-plus").onclick = function(){ aiCount = Math.min(5, aiCount + 1); renderAiCount(); };
+$("ai-btn").onclick = function(){
+  var name = myNameOrToast();
+  if (!name) return;
+  startAI(name, aiCount);
+};
+renderAiCount();
+
+/* ---------------- 意见反馈 ----------------
+   发到固定反馈主题 muse-shuzizhadan/v1/feedback/<反馈id>，QoS 1 +
+   retained，winter 之后订阅 muse-shuzizhadan/v1/feedback/# 即可
+   收取；同时提供一键复制，方便直接发到群里。 */
+var FB_TYPES = { idea: "修改意见", feature: "新功能建议", bug: "报告 bug" };
+var FB_PLACEHOLDERS = {
+  idea: "写下你的修改意见，比如哪个环节不顺手、希望怎么改…",
+  feature: "写下你想要的新功能，比如希望加入什么玩法…",
+  bug: "请写清：什么手机、进行到哪一步、出现了什么问题、房间号（如有）…"
+};
+var fbType = "idea";
+document.querySelectorAll(".fb-type").forEach(function(btn){
+  btn.onclick = function(){
+    fbType = btn.getAttribute("data-fb");
+    document.querySelectorAll(".fb-type").forEach(function(b){
+      b.classList.toggle("sel", b === btn);
+    });
+    $("fb-text").placeholder = FB_PLACEHOLDERS[fbType];
+    $("fb-state").textContent = "";
+  };
+});
+function feedbackText(){
+  var name = (O && O.myName) || $("my-name").value.trim() || "匿名玩家";
+  return "【数字炸弹 · 意见反馈】\n类型：" + FB_TYPES[fbType] +
+    "\n昵称：" + name +
+    (O && O.mode !== "ai" && O.room ? "\n房间号：" + O.room : "") +
+    "\n内容：" + $("fb-text").value.trim();
+}
+$("fb-copy").onclick = function(){
+  if (!$("fb-text").value.trim()){ toast("先写下反馈内容"); return; }
+  copyText(feedbackText(), "反馈已复制，去群里粘贴");
+};
+function publishFeedback(payloadStr, topic){
+  var liveConn = O ? [O.mqtt, O.mqtt2].filter(function(c){
+    return c && c.connected && c.ws && c.ws.readyState === 1;
+  })[0] : null;
+  if (liveConn){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var pid = liveConn.publish(topic, payloadStr, {
+        qos: 1, retain: true,
+        onAck: function(ok){
+          if (done) return;
+          done = true;
+          if (ok) resolve(); else reject(new Error("ack failed"));
+        }
+      });
+      setTimeout(function(){
+        if (!done){
+          done = true;
+          if (pid != null) delete liveConn._ackWaiters[pid];
+          reject(new Error("ack timeout"));
+        }
+      }, 6000);
+    });
+  }
+  function attempt(tryPos){
+    if (tryPos >= BROKER_TRY_ORDER.length) return Promise.reject(new Error("all brokers failed"));
+    var mqtt = new MiniMQTT(BROKERS[BROKER_TRY_ORDER[tryPos]], "szzd-fb-" + randId(), null);
+    return mqtt.connect(4500).then(function(){
+      return new Promise(function(resolve, reject){
+        var done = false;
+        mqtt.publish(topic, payloadStr, {
+          qos: 1, retain: true,
+          onAck: function(ok){
+            if (done) return;
+            done = true;
+            try { mqtt.disconnect(); } catch(e){}
+            if (ok) resolve(); else reject(new Error("ack failed"));
+          }
+        });
+        setTimeout(function(){
+          if (!done){
+            done = true;
+            try { mqtt.disconnect(); } catch(e){}
+            reject(new Error("ack timeout"));
+          }
+        }, 6000);
+      });
+    }).catch(function(err){
+      try { mqtt.disconnect(); } catch(e){}
+      if (tryPos + 1 < BROKER_TRY_ORDER.length) return attempt(tryPos + 1);
+      throw err;
+    });
+  }
+  return attempt(0);
+}
+$("fb-submit").onclick = function(){
+  var text = $("fb-text").value.trim();
+  if (!text){ toast("先写下反馈内容"); return; }
+  var btn = $("fb-submit"), state = $("fb-state");
+  btn.disabled = true; btn.textContent = "提交中…";
+  state.textContent = "正在提交反馈，请稍等…";
+  var fbId = randId();
+  var payload = JSON.stringify({
+    t: "feedback", id: fbId, type: fbType, typeLabel: FB_TYPES[fbType],
+    name: (O && O.myName) || $("my-name").value.trim() || "匿名玩家",
+    room: O && O.mode !== "ai" ? O.room : null,
+    text: text, ts: Date.now(),
+    ua: navigator.userAgent.slice(0, 160)
+  });
+  publishFeedback(payload, "muse-shuzizhadan/v1/feedback/" + fbId).then(function(){
+    btn.disabled = false; btn.textContent = "提交反馈";
+    $("fb-text").value = "";
+    state.textContent = "提交成功，谢谢你的反馈！winter 会看到。";
+    toast("反馈提交成功");
+  }).catch(function(){
+    btn.disabled = false; btn.textContent = "提交反馈";
+    state.textContent = "提交失败（网络问题），内容已保留。可以点「复制反馈文本」发到群里。";
+    toast("反馈提交失败，可复制后发到群里");
+  });
+};
+</script>
+</body>
+</html>
