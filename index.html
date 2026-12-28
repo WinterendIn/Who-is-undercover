@@ -291,6 +291,29 @@
     text-align:center;color:var(--muted);font-size:13px;line-height:1.75;
     margin:24px auto 0;max-width:600px;padding:0 8px;
   }
+  .feedback-head{
+    display:flex;align-items:flex-start;justify-content:space-between;
+    gap:12px;flex-wrap:wrap;
+  }
+  .feedback-head h2{margin:0}
+  .feedback-head .hint{margin:4px 0 0}
+  #fb-toggle{flex:none}
+  #fb-content{min-height:120px;line-height:1.65;resize:vertical}
+  #fb-preview{
+    min-height:132px;line-height:1.65;font-size:14px;color:var(--muted);resize:vertical;
+  }
+  .fb-guide{
+    background:var(--chip);border:1px solid var(--gold);border-radius:12px;
+    padding:10px 14px;margin-top:12px;font-size:14px;line-height:1.7;
+  }
+  .fb-privacy{color:var(--danger);font-size:13px;line-height:1.65;margin:10px 0 0}
+  .fb-status{
+    border:1px solid var(--line);background:var(--card2);border-radius:12px;
+    padding:12px 14px;margin-top:14px;line-height:1.7;font-size:15px;
+  }
+  .fb-status.ok{border-color:#2e9e5b;background:#eef7f0}
+  .fb-status.err{border-color:var(--danger);background:#fdf0ec}
+  .fb-status.progress{border-color:var(--gold)}
 </style>
 </head>
 <body>
@@ -471,6 +494,45 @@
     </div>
   </section>
 
+  <!-- 意见反馈：与创作者说明相邻，折叠收起不遮挡游戏 -->
+  <section class="card" id="feedback-card">
+    <div class="feedback-head">
+      <div>
+        <h2>意见反馈</h2>
+        <p class="hint">想改玩法、加新功能，或发现了 bug？写下来告诉创作者 winter。</p>
+      </div>
+      <button type="button" class="mini" id="fb-toggle" aria-expanded="false" aria-controls="fb-form">展开填写</button>
+    </div>
+    <div id="fb-form" hidden>
+      <div class="field">
+        <label id="fb-type-label">反馈类型</label>
+        <div class="chips" role="group" aria-labelledby="fb-type-label">
+          <button type="button" class="chip on" data-fb-type="opinion">修改意见</button>
+          <button type="button" class="chip" data-fb-type="feature">新功能建议</button>
+          <button type="button" class="chip" data-fb-type="bug">报告 bug</button>
+        </div>
+      </div>
+      <div class="fb-guide" id="fb-bug-guide" hidden>报告 bug 请写清三件事：<b>什么手机</b>（安卓 / 苹果，有型号更好）、<b>在哪一步</b>（如建房、抽词、发言、提问、投票）、<b>出现了什么</b>（如点了没反应、一直转圈、显示不对）。写得越具体，修得越快。</div>
+      <div class="field">
+        <label for="fb-name">你的昵称（可选）</label>
+        <input type="text" id="fb-name" placeholder="不填也可以" maxlength="10" />
+      </div>
+      <div class="field">
+        <label for="fb-content">反馈内容</label>
+        <textarea id="fb-content" rows="5" maxlength="800" placeholder="说说你想怎么改，或者哪里不好用"></textarea>
+      </div>
+      <p class="fb-privacy">⚠️ 请不要填写手机号、微信号、身份证号等隐私。反馈会通过公开的联机通道发送；在房间中提交时会自动带上房间号，方便定位问题。</p>
+      <div class="field">
+        <label for="fb-preview">生成的反馈文本（可复制发到群里给 winter）</label>
+        <textarea id="fb-preview" rows="6" readonly></textarea>
+      </div>
+      <div class="fb-status" id="fb-status" hidden aria-live="polite"></div>
+      <button type="button" class="btn" id="fb-submit">提交反馈</button>
+      <button type="button" class="btn ghost" id="fb-copy">复制反馈文本，发到群里给 winter</button>
+      <p class="hint" style="margin:10px 0 0">提交会先通过游戏的联机通道发送，并等服务器确认；无论提交成功还是失败，都可以一键复制上面的文本发到群里，确保 winter 看到。</p>
+    </div>
+  </section>
+
   <footer class="creator-note">创作者说明：本游戏由 winter 设计制作，版权归 winter 唯一所有。玩法规则与词库为原创整理，欢迎分享给朋友一起在群聊里开局玩；未经许可不得复制、改作或用于商业用途。房间号只发给一起玩的朋友。</footer>
 </div>
 
@@ -584,6 +646,7 @@ function MiniMQTT(url, clientId, will) {
   this._connectResolve = null;
   this._connectReject = null;
   this._outbox = []; /* 断线/重连期间排队的消息，连上后按序补发，不静默丢弃 */
+  this._ackWaiters = {}; /* packetId -> 回调，收到 PUBACK 时通知（意见反馈用它确认送达） */
   this._backoff = 800;
   this._lastSeen = 0;
 }
@@ -763,6 +826,11 @@ MiniMQTT.prototype._handle = function (header, body) {
     }
     var payload = new TextDecoder().decode(body.slice(off));
     if (this.onMessage) this.onMessage(topic, payload);
+  } else if (type === 4) {
+    /* PUBACK：服务器已确认收到 QoS 1 消息 */
+    var ackPid = (body[0] << 8) | body[1];
+    var waiter = this._ackWaiters[ackPid];
+    if (waiter) { delete this._ackWaiters[ackPid]; waiter(true); }
   }
 };
 MiniMQTT.prototype._nextPid = function () {
@@ -788,21 +856,30 @@ MiniMQTT.prototype.publish = function (topic, payload, opts) {
   var qos = opts.qos == null ? 1 : opts.qos;
   var header = 0x30 | (qos << 1) | (opts.retain ? 1 : 0);
   var parts = [this._encStr(topic)];
+  var pid = null;
   if (qos > 0) {
-    var pid = this._nextPid();
+    pid = this._nextPid();
     parts.push(new Uint8Array([(pid >> 8) & 255, pid & 255]));
   }
   parts.push(new TextEncoder().encode(payload));
   var bytes = this._packet(header, this._concat(parts));
-  if (this.connected && this._send(bytes)) return;
+  /* opts.onAck(ok)：QoS 1 时服务器确认送达回调 true，连接断开回调 false。
+     返回 packetId，调用方超时后可自行撤销等待。 */
+  if (pid != null && typeof opts.onAck === "function") this._ackWaiters[pid] = opts.onAck;
+  if (this.connected && this._send(bytes)) return pid;
   /* 没连上时排队等待补发（语音分片除外，断线后整条重传） */
   if (!this.manualClose && opts.queue !== false) {
     this._outbox.push(bytes);
     if (this._outbox.length > 120) this._outbox.shift();
   }
+  return pid;
 };
 MiniMQTT.prototype.disconnect = function () {
   this.manualClose = true;
+  /* 还有没等到确认的消息：明确通知失败，不让调用方一直等 */
+  var waiters = this._ackWaiters;
+  this._ackWaiters = {};
+  Object.keys(waiters).forEach(function (k) { waiters[k](false); });
   if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
   if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
   if (this.ws && this.ws.readyState === 1) {
@@ -3656,6 +3733,247 @@ function renderOnClosed(ph, v){
   $("on-back-home").onclick = function(){ leaveOnline(); };
 }
 
+/* ============================================================
+   意见反馈（修改意见 / 新功能建议 / 报告 bug）
+   - 提交：优先走当前房间已有的 MQTT 连接；不在房间或当前通道
+     没确认时，临时连接联机通道（国内优先，逐个换）发送。
+     发到固定反馈主题 muse-wodi/v1/feedback/<反馈id>，QoS 1 +
+     retained，winter 之后订阅 muse-wodi/v1/feedback/# 即可
+     收到历次反馈；同一条反馈重试复用同一个 id，retained 会
+     覆盖同一主题，不会重复堆积。
+   - 必须等到服务器 PUBACK 确认才算提交成功；失败/超时明确
+     提示，内容保留在输入框，并引导复制文本发到群里给 winter。
+   - 同时实时生成可复制的反馈文本，一键复制发群里兜底。
+   ============================================================ */
+var FB_TYPES = { opinion: "修改意见", feature: "新功能建议", bug: "报告 bug" };
+var FB_PLACEHOLDERS = {
+  opinion: "说说你想怎么改，或者哪里不好用",
+  feature: "说说你想加什么新功能，怎么玩",
+  bug: "手机：\n哪一步：\n出现了什么："
+};
+var FB_BUG_TEMPLATE = "手机：\n哪一步：\n出现了什么：";
+var fbType = "opinion";
+var fbSending = false;
+var fbSubmittedSig = null; /* 已成功提交的内容签名，改动后才允许再次提交 */
+var fbId = null, fbIdSig = null; /* 同一条反馈重试复用 id */
+
+function fbPad(n){ return (n < 10 ? "0" : "") + n; }
+function fbTimeText(d){
+  return d.getFullYear() + "-" + fbPad(d.getMonth() + 1) + "-" + fbPad(d.getDate()) +
+    " " + fbPad(d.getHours()) + ":" + fbPad(d.getMinutes());
+}
+function fbDeviceLabel(){
+  var ua = navigator.userAgent || "";
+  var dev = /iPhone/i.test(ua) ? "苹果 iPhone" :
+    /iPad/i.test(ua) ? "苹果 iPad" :
+    /Android/i.test(ua) ? "安卓手机" : "电脑/其他设备";
+  if (/MicroMessenger/i.test(ua)) dev += " · 微信内置浏览器";
+  return dev;
+}
+function buildFeedback(){
+  var name = $("fb-name").value.trim();
+  var content = $("fb-content").value.trim();
+  var room = (O && O.room) ? O.room : "";
+  var now = new Date();
+  var lines = [
+    "【谁是卧底 · 意见反馈】",
+    "类型：" + FB_TYPES[fbType],
+    "昵称：" + (name || "匿名玩家")
+  ];
+  if (room) lines.push("房间号：" + room);
+  if (fbType === "bug") lines.push("设备：" + fbDeviceLabel());
+  lines.push("时间：" + fbTimeText(now));
+  lines.push("内容：" + (content || "（还没填写）"));
+  lines.push("请创作者 winter 看一下，谢谢！");
+  return {
+    name: name, content: content, room: room, now: now,
+    sig: fbType + "|" + name + "|" + content + "|" + room,
+    text: lines.join("\n")
+  };
+}
+function refreshFbPreview(){
+  var f = buildFeedback();
+  $("fb-preview").value = f.text;
+  if (!fbSending && fbSubmittedSig && f.sig !== fbSubmittedSig){
+    fbSubmittedSig = null;
+    var btn = $("fb-submit");
+    btn.disabled = false;
+    btn.textContent = "提交反馈";
+  }
+  return f;
+}
+function setFbStatus(kind, msg){
+  var el = $("fb-status");
+  el.hidden = false;
+  el.className = "fb-status " + kind;
+  el.textContent = msg;
+}
+function validateFeedback(f){
+  var stripped = f.content
+    .replace(/手机：/g, "").replace(/哪一步：/g, "").replace(/出现了什么：/g, "")
+    .trim();
+  if (!stripped){
+    setFbStatus("err", fbType === "bug" ?
+      "还没填写内容。请按「手机 / 哪一步 / 出现了什么」写清 bug，再提交或复制。" :
+      "还没填写内容，先写下你的想法，再提交或复制。");
+    toast("先填写反馈内容");
+    $("fb-content").focus();
+    return false;
+  }
+  if (stripped.length < 4){
+    setFbStatus("err", "内容太短啦，多写一点细节，winter 才知道怎么改。");
+    toast("内容太短，多写一点细节");
+    $("fb-content").focus();
+    return false;
+  }
+  return true;
+}
+$("fb-toggle").onclick = function(){
+  var form = $("fb-form");
+  var open = form.hidden;
+  form.hidden = !open;
+  this.textContent = open ? "收起" : "展开填写";
+  this.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open){
+    if (!$("fb-name").value.trim()){
+      var nick = (O && O.myName) || $("host-name").value.trim() || $("join-name").value.trim();
+      if (nick) $("fb-name").value = nick;
+    }
+    refreshFbPreview();
+  }
+};
+document.querySelectorAll("[data-fb-type]").forEach(function(chip){
+  chip.onclick = function(){
+    var next = chip.getAttribute("data-fb-type");
+    if (next === fbType) return;
+    var contentEl = $("fb-content");
+    fbType = next;
+    document.querySelectorAll("[data-fb-type]").forEach(function(c){
+      c.classList.toggle("on", c === chip);
+    });
+    $("fb-bug-guide").hidden = fbType !== "bug";
+    contentEl.placeholder = FB_PLACEHOLDERS[fbType];
+    if (fbType === "bug" && !contentEl.value.trim()){
+      contentEl.value = FB_BUG_TEMPLATE;
+    } else if (fbType !== "bug" && contentEl.value.trim() === FB_BUG_TEMPLATE){
+      contentEl.value = "";
+    }
+    refreshFbPreview();
+  };
+});
+$("fb-name").oninput = refreshFbPreview;
+$("fb-content").oninput = refreshFbPreview;
+$("fb-copy").onclick = function(){
+  var f = refreshFbPreview();
+  if (!validateFeedback(f)) return;
+  copyText(f.text, "反馈文本已复制，去群里粘贴发给 winter");
+  setFbStatus("progress",
+    "反馈文本就在上面的框里：复制成功的话，去群里粘贴发给 winter 就行；" +
+    "如果没复制上，长按框里的文字手动复制。");
+};
+function publishFeedbackViaExisting(topic, payloadStr){
+  return new Promise(function(resolve, reject){
+    var done = false, pid = null;
+    var timer = setTimeout(function(){
+      if (done) return;
+      done = true;
+      if (pid != null && O && O.mqtt) delete O.mqtt._ackWaiters[pid];
+      reject(new Error("ack timeout"));
+    }, 6000);
+    pid = O.mqtt.publish(topic, payloadStr, {
+      qos: 1, retain: true, queue: false,
+      onAck: function(ok){
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (ok) resolve(); else reject(new Error("ack failed"));
+      }
+    });
+  });
+}
+function publishFeedbackViaTemp(topic, payloadStr, tryPos){
+  if (tryPos >= BROKER_TRY_ORDER.length){
+    return Promise.reject(new Error("all brokers failed"));
+  }
+  if (tryPos > 0){
+    setFbStatus("progress", "通道 " + tryPos + " 没连上，正在换通道重试（" +
+      (tryPos + 1) + " / " + BROKER_TRY_ORDER.length + "）…内容已保留，也可以直接复制文本发到群里。");
+  }
+  var mqtt = new MiniMQTT(BROKERS[BROKER_TRY_ORDER[tryPos]], "wodi-fb-" + randId(), null);
+  return mqtt.connect(4500).then(function(){
+    return new Promise(function(resolve, reject){
+      var done = false;
+      var timer = setTimeout(function(){
+        if (done) return;
+        done = true;
+        reject(new Error("ack timeout"));
+      }, 5000);
+      mqtt.publish(topic, payloadStr, {
+        qos: 1, retain: true, queue: false,
+        onAck: function(ok){
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (ok) resolve(); else reject(new Error("ack failed"));
+        }
+      });
+    });
+  }).then(function(){
+    try { mqtt.disconnect(); } catch(e){}
+    return true;
+  }).catch(function(){
+    try { mqtt.disconnect(); } catch(e){}
+    return publishFeedbackViaTemp(topic, payloadStr, tryPos + 1);
+  });
+}
+$("fb-submit").onclick = function(){
+  if (fbSending) return;
+  var f = refreshFbPreview();
+  if (!validateFeedback(f)) return;
+  if (fbIdSig !== f.sig){ fbId = randId(); fbIdSig = f.sig; }
+  var topic = "muse-wodi/v1/feedback/" + fbId;
+  var payloadStr = JSON.stringify({
+    t: "feedback", id: fbId, type: fbType, typeLabel: FB_TYPES[fbType],
+    content: f.content, name: f.name || "匿名玩家",
+    room: f.room || null, device: fbDeviceLabel(),
+    ts: f.now.getTime(), time: fbTimeText(f.now)
+  });
+  fbSending = true;
+  var btn = $("fb-submit");
+  btn.disabled = true;
+  btn.textContent = "提交中…";
+  var useExisting = !!(O && O.mqtt && O.connected &&
+    O.mqtt.ws && O.mqtt.ws.readyState === 1);
+  setFbStatus("progress", useExisting ?
+    "正在通过当前房间的联机通道提交，请稍等…" :
+    "正在连接反馈通道提交，请稍等…");
+  var attempt = useExisting ?
+    publishFeedbackViaExisting(topic, payloadStr).catch(function(){
+      setFbStatus("progress", "当前房间通道没确认收到，正在换通道重试…内容已保留，也可以直接复制文本发到群里。");
+      return publishFeedbackViaTemp(topic, payloadStr, 0);
+    }) :
+    publishFeedbackViaTemp(topic, payloadStr, 0);
+  attempt.then(function(){
+    fbSending = false;
+    fbSubmittedSig = f.sig;
+    btn.disabled = true;
+    btn.textContent = "已提交 ✓";
+    setFbStatus("ok",
+      "提交成功 ✅ 反馈已发送到反馈通道，服务器已确认收到。" +
+      "为了确保 winter 马上看到，建议再点下面「复制反馈文本」发到群里。");
+    toast("反馈提交成功");
+  }).catch(function(){
+    fbSending = false;
+    btn.disabled = false;
+    btn.textContent = "重新提交";
+    setFbStatus("err",
+      "提交失败 ❌ 联机通道没连上，你写的内容还保留在上面，没有丢失。" +
+      "请点下面「复制反馈文本」发到群里给 winter，或者换个网络后点「重新提交」。");
+    toast("提交失败，请复制文本发到群里");
+  });
+};
+refreshFbPreview();
+
 /* ---------- 下载游戏文件（单个自包含 HTML） ---------- */
 $("download-btn").onclick = function(){
   var clone = document.documentElement.cloneNode(true);
@@ -3686,6 +4004,22 @@ $("download-btn").onclick = function(){
   clean("on-cat-chips", function(el){ el.innerHTML = ""; });
   clean("custom-words", function(el){ el.setAttribute("hidden", ""); });
   clean("on-custom-words", function(el){ el.setAttribute("hidden", ""); });
+  clean("fb-form", function(el){ el.setAttribute("hidden", ""); });
+  clean("fb-toggle", function(el){
+    el.textContent = "展开填写"; el.setAttribute("aria-expanded", "false");
+  });
+  clean("fb-bug-guide", function(el){ el.setAttribute("hidden", ""); });
+  clean("fb-content", function(el){ el.textContent = ""; el.value = ""; });
+  clean("fb-preview", function(el){ el.textContent = ""; el.value = ""; });
+  clean("fb-status", function(el){
+    el.setAttribute("hidden", ""); el.textContent = ""; el.className = "fb-status";
+  });
+  clean("fb-submit", function(el){
+    el.removeAttribute("disabled"); el.textContent = "提交反馈";
+  });
+  clone.querySelectorAll("[data-fb-type]").forEach(function(el){
+    el.classList.toggle("on", el.getAttribute("data-fb-type") === "opinion");
+  });
   clean("modal", function(el){ el.classList.remove("open"); });
   clean("toast", function(el){ el.classList.remove("show"); el.textContent = ""; });
   clone.querySelectorAll("input").forEach(function(el){ el.removeAttribute("value"); });
