@@ -749,7 +749,7 @@ function flipBoard(){return S&&S.mySide===1;}
 function isMyTurn(){return S&&S.started&&!S.gs.over&&S.gs.turn===S.mySide;}
 
 function newSession(opts){
-  return Object.assign({mode:"single",game:"gomoku",gs:null,players:[null,null],mySide:0,
+  return Object.assign({mode:"single",game:"gomoku",gs:null,players:[null,null],playerIds:[null,null],mySide:0,
     myNick:"棋手",score:{},draws:0,started:false,seq:0,deadline:0,timerSec:0,
     chat:[],diff:2,isHost:false,room:null,settled:false,size:13,gameNo:1},opts);
 }
@@ -936,7 +936,10 @@ function doMove(m){
     Net.sendIntent();return;
   }
   const ns=applyMove(S.gs,m);if(!ns){toast("这步不合法");return;}
-  S.gs=ns;afterLocalMove();
+  S.gs=ns;
+  /* 房主每走一步必须递增状态序号，否则客人会把新棋盘当旧状态丢弃 */
+  if(S.mode==="online")S.seq++;
+  afterLocalMove();
   if(S.mode==="online")Net.broadcastState();
   maybeAI();
 }
@@ -987,6 +990,7 @@ function applyRequest(kind){
     settle();
   }else if(kind==="rematch"){
     S.players=[S.players[1],S.players[0]];         /* 交换先手 */
+    S.playerIds=[(S.playerIds||[])[1]||null,(S.playerIds||[])[0]||null];
     if(S.mode==="single")S.mySide=1-S.mySide;
     else if(S.isHost)S.mySide=1-S.mySide;
     S.gs=newState(S.game,S.size);S.settled=false;sel=null;S.gameNo++;
@@ -1032,7 +1036,7 @@ function resign(){
 function finishGame(winner,reason){
   if(S.gs.over)return;
   S.gs=clone(S.gs);S.gs.over={winner,reason};settle();renderAll();showResult();
-  if(S.mode==="online"&&S.isHost)Net.broadcastState();
+  if(S.mode==="online"&&S.isHost){S.seq++;Net.broadcastState();}
 }
 function passMove(){
   if(!isMyTurn()){toast("还没轮到你");return;}
@@ -1089,7 +1093,7 @@ function renderChat(){
   _chatSig=sig;
   box.innerHTML=S.chat.map(m=>{
     if(m.sys)return `<div class="sysmsg">${esc(m.text)}</div>`;
-    const me=m.nick===S.myNick;
+    const me=m.cid?m.cid===Net.cid:m.nick===S.myNick;
     return `<div class="msg${me?" me":""}">${avaHTML(m.nick,null)}
       <div><div class="who">${esc(m.nick)}</div><div class="bub">${esc(m.text)}</div></div></div>`;
   }).join("")||`<div class="sysmsg">打个招呼吧 👋</div>`;
@@ -1098,7 +1102,7 @@ function renderChat(){
 const AI_PHRASES=["好棋！","这步有意思。","容我想想…","下得不错嘛。","嘿嘿，看我的。","这局有得拼了。"];
 function sendChat(text){
   text=(text||"").trim();if(!text||!S)return;
-  const m={id:uid(),nick:S.myNick,text};
+  const m={id:uid(),nick:S.myNick,cid:Net.cid,text};
   S.chat.push(m);if(S.chat.length>80)S.chat=S.chat.slice(-80);
   renderChat();
   if(S.mode==="online")Net.publish({type:"chat",chat:m});
@@ -1119,6 +1123,9 @@ const Net={
   isOnline(nick){if(!nick)return false;
     /* 心跳 4 秒一次;连续约 22 秒收不到才标离线,避免来回跳 */
     return Date.now()-(this.lastSeen[nick]||0)<22000;},
+  seatOf(msg){ /* 按连接 id 认座位（同昵称也不串座），旧版本无 playerIds 时退回昵称 */
+    const idx=(S.playerIds||[]).indexOf(msg.cid);
+    return idx>=0?idx:S.players.indexOf(msg.nick);},
   publish(msg){
     if(!this.topic)return;
     msg.id=msg.id||uid();msg.cid=this.cid;msg.nick=S?S.myNick:"";
@@ -1145,7 +1152,8 @@ const Net={
           q.forEach(p=>client.publish(this.topic,p,{qos:1}));}
         if(S&&S.mode==="online"){
           if(S.isHost)this.broadcastState();
-          else this.publish({type:"hello"});
+          else{this.publish({type:"hello"});
+            if(this.pending)this.sendIntent();} /* 重连后立刻补发未确认的落子 */
         }
         renderStatus();renderPlayers();
       });
@@ -1180,7 +1188,7 @@ const Net={
   broadcastState(){
     if(!S||!S.isHost)return;
     this.publish({type:"state",seq:S.seq,game:S.game,size:S.size,gs:S.gs,
-      players:S.players,score:S.score,draws:S.draws,started:S.started,
+      players:S.players,playerIds:S.playerIds,score:S.score,draws:S.draws,started:S.started,
       deadline:S.deadline,timerSec:S.timerSec,chat:S.chat.slice(-40),gameNo:S.gameNo});
   },
   onMessage(msg){
@@ -1192,29 +1200,33 @@ const Net={
     const names={undo:"悔棋",draw:"求和",rematch:"再来一局"};
     if(S.isHost){
       if(msg.type==="hello"){
-        const idx=S.players.indexOf(msg.nick);
-        if(idx>=0){/* 同昵称回座，静默同步 */}
+        /* 按连接 id 入座：两人同昵称（比如都用默认名）也能正常开局 */
+        if(!S.playerIds)S.playerIds=[this.cid,null];
+        if(S.playerIds[1]===msg.cid){/* 已入座的客人重连，静默同步 */}
         else if(!S.players[1]){
-          S.players[1]=msg.nick;S.started=true;
+          S.players[1]=msg.nick;S.playerIds[1]=msg.cid;S.started=true;
           if(S.timerSec)S.deadline=Date.now()+S.timerSec*1000;
-          sysMsg(msg.nick+" 加入对局，开始！你执"+sideLabel(0)+"先行。");
+          sysMsg(msg.nick+" 加入对局，开始！"+S.players[0]+" 执"+sideLabel(0)+"先行。");
           toast(msg.nick+" 已入座，开局！");
+          S.seq++;
+        }else if(S.players[1]===msg.nick){
+          S.playerIds[1]=msg.cid;S.seq++;   /* 刷新页面后同昵称回座 */
         }else{this.publish({type:"full",to:msg.cid});return;}
-        if(idx<0)S.seq++;
         this.broadcastState();renderAll();return;
       }
       if(msg.type==="move"){
-        if(this.processedIntents.has(msg.intentId))return;
-        const side=S.players.indexOf(msg.nick);
-        if(!S.started||side!==S.gs.turn){this.publish({type:"reject-move",to:msg.cid});return;}
+        if(this.processedIntents.has(msg.intentId)){this.broadcastState();return;}
+        const side=this.seatOf(msg);
+        if(!S.started||side!==S.gs.turn){
+          this.publish({type:"reject-move",to:msg.cid});this.broadcastState();return;}
         const ns=applyMove(S.gs,msg.move);
         if(!ns){this.publish({type:"reject-move",to:msg.cid});this.broadcastState();return;}
         this.processedIntents.add(msg.intentId);
         S.gs=ns;S.seq++;afterLocalMove();this.broadcastState();return;
       }
       if(msg.type==="resign"){
-        const side=S.players.indexOf(msg.nick);
-        if(side>=0&&!S.gs.over){S.seq++;finishGame(1-side,"对方认输");this.broadcastState();}
+        const side=this.seatOf(msg);
+        if(side>=0&&!S.gs.over)finishGame(1-side,"对方认输");
         return;
       }
       if(msg.type==="request"){
@@ -1262,24 +1274,36 @@ const Net={
     }
   },
   adoptState(msg){
-    if(this.gotState&&typeof msg.seq==="number"&&msg.seq<=S.seq){
-      /* 双通道乱序/房主定期广播的同一状态:不重渲染,只补齐可能漏掉的聊天 */
+    const seq=typeof msg.seq==="number"?msg.seq:null;
+    const mergeChat=()=>{
       if(Array.isArray(msg.chat)){
         const have=new Set(S.chat.map(c=>c.id));
         const missing=msg.chat.filter(c=>!have.has(c.id));
-        if(missing.length){S.chat=S.chat.concat(missing).slice(-80);renderChat();}}
-      return;
+        if(missing.length){S.chat=S.chat.concat(missing).slice(-80);renderChat();}}};
+    if(this.gotState&&seq!==null&&seq<S.seq){mergeChat();return;} /* 双通道乱序的旧状态 */
+    if(this.gotState&&seq!==null&&seq===S.seq){
+      /* 同序号:内容一致（房主定期广播）不重渲染,免得清掉选子;但棋盘已变
+         （如对方还开着旧版页面、落子没递增序号）必须接受,否则永远不同步。
+         自己有未确认的乐观落子时,这是落子前的状态,不能把刚下的棋冲掉。 */
+      const sig=o=>JSON.stringify([o.gs,o.players,o.started,o.gameNo,o.score,o.draws]);
+      const awaitingOwn=this.pending&&seq<=this.pending.baseSeq;
+      const localOver=S.gs&&S.gs.over&&msg.gs&&!msg.gs.over; /* 本地已认输结算,别被旧广播冲掉 */
+      if(awaitingOwn||localOver||sig(msg)===sig(S)){mergeChat();return;}
     }
     const wasStarted=S.started,wasOver=S.gs&&S.gs.over;
     this.gotState=true;
     S.game=msg.game;S.size=msg.size||13;S.gs=msg.gs;S.players=msg.players;
+    if(Array.isArray(msg.playerIds))S.playerIds=msg.playerIds;
     S.score=msg.score||{};S.draws=msg.draws||0;S.started=msg.started;
-    S.seq=msg.seq;S.deadline=msg.deadline||0;S.timerSec=msg.timerSec||0;
+    if(seq!==null)S.seq=seq;
+    S.deadline=msg.deadline||0;S.timerSec=msg.timerSec||0;
     S.gameNo=msg.gameNo||1;
-    const idx=S.players.indexOf(S.myNick);
+    let idx=(S.playerIds||[]).indexOf(this.cid);
+    if(idx<0)idx=S.players.indexOf(S.myNick);
     if(idx>=0)S.mySide=idx;
     if(Array.isArray(msg.chat)&&msg.chat.length>=S.chat.length)S.chat=msg.chat;
-    if(this.pending&&msg.seq>this.pending.baseSeq)this.pending=null;
+    if(this.pending&&((seq!==null&&seq>this.pending.baseSeq)||
+      (msg.gs&&this.pending.prev&&msg.gs.moves>this.pending.prev.moves)))this.pending=null;
     if(this.pendingRequest&&msg.seq>(this.pendingRequestSeq||0))this.pendingRequest=null;
     sel=null;
     enterGame();
@@ -1290,7 +1314,8 @@ const Net={
 function startOnline(isHost,room){
   const nick=$("inp-nick").value.trim()||"棋手";
   S=newSession({mode:"online",game:setupGame,myNick:nick,isHost,room,
-    players:isHost?[nick,null]:[null,nick],mySide:isHost?0:1,
+    players:isHost?[nick,null]:[null,nick],
+    playerIds:isHost?[Net.cid,null]:[null,Net.cid],mySide:isHost?0:1,
     diff:+$("sel-diff").value,timerSec:isHost?+$("sel-timer").value:0,
     size:+$("sel-size").value,started:false});
   S.gs=newState(S.game,S.size);sel=null;
@@ -1366,7 +1391,7 @@ setInterval(()=>{
     el.style.color=left<=5?"var(--red)":"";
     if(left<=0){
       if(S.mode==="single"&&S.gs.turn===S.mySide)finishGame(1-S.mySide,"超时");
-      else if(S.mode==="online"&&S.isHost){S.seq++;finishGame(1-S.gs.turn,"超时");}
+      else if(S.mode==="online"&&S.isHost)finishGame(1-S.gs.turn,"超时");
     }
   }else el.textContent="";
   if(S.mode==="online"){renderPlayers();renderStatus();}
