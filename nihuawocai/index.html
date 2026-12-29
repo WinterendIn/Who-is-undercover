@@ -185,9 +185,10 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 
 <div class="card howto">
 <b>怎么玩</b><br>
-1. 轮流当画手，画手从 3 个词里选 1 个画出来，不能写字、不能说话提示。<br>
+1. 轮流当画手，每一轮轮到谁画，谁就从 3 个词里选 1 个画出来，不能写字、不能说话提示。<br>
 2. 其他人在发言板里输入猜词，猜中越快得分越高，画手也有分。<br>
 3. 时间到或全员猜中，本轮结束，换下一位画手。轮完公布排名。<br>
+词库 1151 个词、13 个分类，一局内不重复出词，再来一局也不重样。<br>
 不用下载、不用登录注册，把房间号发到群里就能一起玩（2–12 人）。
 </div>
 
@@ -307,35 +308,44 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 "use strict";
 /* ================= 词库 ================= */
 var BANK = {
-"动物":{1:"猫 狗 猪 牛 羊 马 鸡 鸭 鱼 鸟 蛇 兔子 熊猫 老虎 狮子 大象 猴子 青蛙 乌龟 蝴蝶 蜜蜂",
-2:"长颈鹿 斑马 袋鼠 企鹅 海豚 鲸鱼 章鱼 螃蟹 蜘蛛 蚂蚁 蜻蜓 猫头鹰 刺猬 松鼠 骆驼 鳄鱼 河马 孔雀 金鱼 蜗牛",
-3:"穿山甲 树懒 考拉 鸭嘴兽 海马 水母 火烈鸟 变色龙 北极熊 犀牛 河豚 蝙蝠 壁虎 螳螂 蚯蚓 海星 寄居蟹 啄木鸟 鸵鸟"},
-"食物":{1:"苹果 香蕉 西瓜 葡萄 草莓 梨 桃子 蛋糕 面包 冰淇淋 鸡蛋 牛奶 糖果 饼干 面条 饺子 包子 米饭 玉米 土豆",
-2:"菠萝 芒果 柠檬 橙子 樱桃 披萨 汉堡 薯条 巧克力 咖啡 可乐 火锅 烧烤 寿司 牛排 爆米花 棒棒糖 西红柿 胡萝卜 茄子",
-3:"榴莲 山竹 火龙果 猕猴桃 牛油果 提拉米苏 马卡龙 螺蛳粉 臭豆腐 糖葫芦 棉花糖 南瓜 辣椒 大蒜 洋葱 蘑菇 花生 核桃 板栗 红薯"},
-"日常用品":{1:"杯子 牙刷 毛巾 镜子 剪刀 雨伞 眼镜 帽子 鞋子 袜子 背包 钥匙 手机 椅子 桌子 沙发 床 枕头 门 窗户",
-2:"梳子 手套 围巾 电脑 电视 冰箱 空调 风扇 台灯 闹钟 被子 楼梯 电梯 垃圾桶 扫把 锅 碗 筷子 勺子 蜡烛",
-3:"洗衣机 吸尘器 微波炉 电饭煲 钱包 地图 望远镜 显微镜 地球仪 书包 铅笔 橡皮 尺子 画笔 纸飞机 创可贴 体温计 吹风机 剃须刀 指甲剪"},
-"成语":{2:"画蛇添足 守株待兔 亡羊补牢 井底之蛙 对牛弹琴 掩耳盗铃 刻舟求剑 拔苗助长 狐假虎威 画龙点睛 叶公好龙 鸡飞狗跳 虎头蛇尾 龙飞凤舞 一箭双雕 雪中送炭",
-3:"鹬蚌相争 杯弓蛇影 守口如瓶 半途而废 锦上添花 火上浇油 顺手牵羊 指鹿为马 卧薪尝胆 破釜沉舟 草船借箭 三顾茅庐 望梅止渴 闻鸡起舞 亡羊补牢 画饼充饥"},
-"职业角色":{1:"医生 教师 警察 厨师 司机 护士 歌手 画家 农民 工人 宝宝 爷爷 奶奶 新娘 新郎",
-2:"消防员 演员 科学家 宇航员 运动员 裁判 记者 程序员 理发师 邮递员 渔夫 猎人 魔术师 小丑 机器人 外星人 海盗 牛仔 巫师 国王",
-3:"公主 王子 王后 圣诞老人 超级英雄 忍者 骑士 吸血鬼 木乃伊 僵尸 天使 恶魔 美人鱼 孙悟空 猪八戒 唐僧 哪吒 葫芦娃 黑猫警长"},
-"自然":{1:"太阳 月亮 星星 云朵 彩虹 闪电 雪花 大树 花朵 叶子 草地 山峰 河流 雪人 沙滩 贝壳 蘑菇 竹子 松树 荷花",
-2:"瀑布 火山 岛屿 冰山 珊瑚 种子 仙人掌 枫叶 樱花 向日葵 玫瑰 银河 流星 日出 日落 晚霞 雾 冰雹 露珠 彩虹桥",
-3:"极光 溶洞 峡谷 绿洲 沼泽 梯田 悬崖 冰川 沙漠 森林 草原 湿地 潮汐 日食 月食 龙卷风 地震 海啸 雪崩 泥石流"},
-"运动娱乐":{1:"足球 篮球 游泳 跑步 跳绳 钓鱼 钢琴 吉他 唱歌 跳舞 气球 烟花 滑梯 荡秋千 爱心 风筝 放风筝",
-2:"乒乓球 羽毛球 骑自行车 滑雪 滑冰 拳击 射箭 爬山 露营 小提琴 鼓 下棋 打扑克 魔方 积木 跷跷板 旋转木马 过山车 摩天轮 游泳池",
-3:"击剑 柔道 跆拳道 举重 跳水 体操 马拉松 铁人三项 冲浪 潜水 跳伞 蹦极 攀岩 滑板 轮滑 保龄球 高尔夫 台球 射击 赛车"},
-"交通":{1:"汽车 自行车 火车 飞机 轮船 公共汽车 出租车 摩托车 救护车 消防车 警车 滑板 马车 帆船 热气球",
-2:"高铁 直升机 潜水艇 火箭 挖掘机 拖拉机 婴儿车 轮椅 三轮车 面包车 货车 吊车 压路机 洒水车 校车 地铁 轻轨 缆车 飞艇 独木舟",
-3:"航空母舰 战斗机 坦克 装甲车 宇宙飞船 空间站 探月车 无人机 平衡车 雪橇 驯鹿车 南瓜车 飞毯 筋斗云 时光机 任意门 竹蜻蜓 热气球"},
-"地点建筑":{1:"房子 学校 医院 超市 公园 动物园 海边 城堡 桥梁 灯塔 风车 餐厅 酒店 农场 果园 菜市场 夜市 游泳池 图书馆 电影院",
-2:"机场 火车站 沙漠 森林 雪山 摩天轮 过山车 健身房 银行 邮局 寺庙 教堂 宫殿 别墅 帐篷 树屋 山洞 瀑布 梯田 港口",
-3:"金字塔 长城 故宫 天安门 东方明珠 埃菲尔铁塔 自由女神像 比萨斜塔 泰姬陵 悉尼歌剧院 兵马俑 敦煌莫高窟 布达拉宫 黄鹤楼 岳阳楼 滕王阁"},
-"身体":{1:"眼睛 鼻子 嘴巴 耳朵 手 脚 头发 眉毛 牙齿 舌头",
-2:"心脏 大脑 骨头 脚印 手印 胡子 睫毛 指甲 膝盖 肚脐",
-3:"骷髅 肋骨 脊椎 肌肉 血管 神经 细胞 DNA 指纹 脚趾"}
+"动物":{1:"猫 狗 猪 牛 羊 马 鸡 鸭 鱼 鸟 蛇 兔子 熊猫 老虎 狮子 大象 猴子 青蛙 乌龟 蝴蝶 蜜蜂 熊 鹿 狼 狐狸 老鼠 蚂蚁",
+2:"长颈鹿 斑马 袋鼠 企鹅 海豚 鲸鱼 章鱼 螃蟹 蜘蛛 蜻蜓 猫头鹰 刺猬 松鼠 骆驼 鳄鱼 河马 孔雀 金鱼 蜗牛 鲨鱼 海龟 乌鸦 麻雀 燕子 鸽子 鹦鹉 天鹅 奶牛 山羊 绵羊 驴 猩猩 狒狒 豹子 猎豹 麋鹿 驯鹿 袋熊",
+3:"穿山甲 树懒 考拉 鸭嘴兽 海马 水母 火烈鸟 变色龙 北极熊 犀牛 河豚 蝙蝠 壁虎 螳螂 蚯蚓 海星 寄居蟹 啄木鸟 鸵鸟 海豹 海狮 北极狐 雪豹 藏羚羊 丹顶鹤 朱鹮 金丝猴 江豚 扬子鳄 中华鲟 娃娃鱼 蜥蜴 蟾蜍 蝎子 蜈蚣 蚕宝宝 萤火虫 七星瓢虫 独角仙"},
+"美食":{1:"苹果 香蕉 西瓜 葡萄 草莓 梨 桃子 蛋糕 面包 冰淇淋 鸡蛋 牛奶 糖果 饼干 面条 饺子 包子 米饭 玉米 土豆 橙子 柠檬 樱桃 西红柿 胡萝卜",
+2:"菠萝 芒果 披萨 汉堡 薯条 巧克力 咖啡 可乐 火锅 烧烤 寿司 牛排 爆米花 棒棒糖 茄子 黄瓜 白菜 萝卜 豆腐 豆浆 油条 馒头 粽子 月饼 汤圆 春卷 馄饨 拉面 凉皮 肉夹馍 煎饼果子 烤鸭 小龙虾 大闸蟹 生蚝 扇贝",
+3:"榴莲 山竹 火龙果 猕猴桃 牛油果 提拉米苏 马卡龙 螺蛳粉 臭豆腐 糖葫芦 棉花糖 南瓜 辣椒 大蒜 洋葱 花生 核桃 板栗 红薯 蓝莓 树莓 桑葚 枇杷 杨梅 荔枝 龙眼 柿子 石榴 无花果 百香果 椰子 木瓜 哈密瓜 香瓜 冬瓜 苦瓜 丝瓜 莲藕 芋头 山药"},
+"日常用品":{1:"杯子 牙刷 毛巾 镜子 剪刀 雨伞 眼镜 帽子 鞋子 袜子 背包 钥匙 手机 椅子 桌子 沙发 床 枕头 门 窗户 牙膏 肥皂 梳子 手套 围巾 衣服 裤子 裙子 书本",
+2:"电脑 电视 冰箱 空调 风扇 台灯 闹钟 被子 楼梯 电梯 垃圾桶 扫把 锅 碗 筷子 勺子 蜡烛 相机 耳机 音箱 键盘 鼠标 充电器 电池 手电筒 打火机 火柴 针线 纽扣 拉链 衣架 拖把 水桶 脸盆 浴缸 马桶 水龙头 插座 电线 皇冠 礼物盒 灯笼",
+3:"洗衣机 吸尘器 微波炉 电饭煲 钱包 地图 望远镜 显微镜 地球仪 书包 铅笔 橡皮 尺子 画笔 纸飞机 创可贴 体温计 吹风机 剃须刀 指甲剪 熨斗 烤箱 洗碗机 净水器 加湿器 空气净化器 跑步机 按摩椅 保险柜 行李箱 购物袋 菜篮子 饭盒 水壶 保温杯 雨衣 雨靴 太阳镜 口罩 拐杖 轮椅"},
+"成语故事":{1:"一心一意 三心二意 五颜六色 七上八下 九牛一毛 十全十美 百发百中 千方百计 万众一心 手舞足蹈 眉开眼笑 哈哈大笑 哭笑不得 目瞪口呆 垂头丧气 兴高采烈",
+2:"画蛇添足 守株待兔 亡羊补牢 井底之蛙 对牛弹琴 掩耳盗铃 刻舟求剑 拔苗助长 狐假虎威 画龙点睛 叶公好龙 鸡飞狗跳 虎头蛇尾 龙飞凤舞 一箭双雕 雪中送炭 守口如瓶 半途而废 锦上添花 火上浇油 顺手牵羊 指鹿为马 望梅止渴 画饼充饥 杯弓蛇影 塞翁失马 愚公移山 精卫填海 夸父追日 后羿射日 女娲补天 嫦娥奔月 牛郎织女 八仙过海",
+3:"鹬蚌相争 卧薪尝胆 破釜沉舟 草船借箭 三顾茅庐 闻鸡起舞 滥竽充数 买椟还珠 邯郸学步 东施效颦 杞人忧天 自相矛盾 望洋兴叹 盲人摸象 狡兔三窟 唇亡齿寒 围魏救赵 纸上谈兵 负荆请罪 完璧归赵 三人成虎 画地为牢 一目十行 过目不忘 废寝忘食 悬梁刺股 凿壁偷光 程门立雪 孟母三迁 孔融让梨 司马光砸缸 曹冲称象 铁杵磨针"},
+"职业":{1:"医生 教师 警察 厨师 司机 护士 歌手 画家 农民 工人 演员 理发师 邮递员 快递员 外卖员 保安 清洁工 园丁 木匠 电工",
+2:"消防员 科学家 宇航员 运动员 裁判 记者 程序员 渔夫 猎人 魔术师 小丑 飞行员 船长 律师 法官 主持人 摄影师 设计师 建筑师 工程师 军人 交警 兽医 牙医 药剂师 翻译 导游 售货员 收银员 服务员 门卫",
+3:"考古学家 天文学家 物理学家 化学家 生物学家 地质学家 气象学家 心理学家 经济学家 历史学家 哲学家 数学家 文学家 诗人 作家 编剧 导演 制片人 指挥家 钢琴家 小提琴家 舞蹈家 雕塑家 书法家 棋手 拳击手 赛车手 潜水员 登山家 探险家"},
+"人物角色":{1:"宝宝 爷爷 奶奶 爸爸 妈妈 哥哥 姐姐 弟弟 妹妹 新娘 新郎 婴儿 老人 小孩 男孩 女孩",
+2:"公主 王子 国王 王后 骑士 巫师 海盗 牛仔 忍者 天使 恶魔 美人鱼 圣诞老人 超级英雄 机器人 外星人 吸血鬼 木乃伊 僵尸 精灵 矮人 巨人 仙女 妖怪 神仙 财神 月老 哪吒 葫芦娃 黑猫警长 孙悟空 猪八戒 唐僧 沙僧 白龙马",
+3:"哆啦A梦 皮卡丘 奥特曼 蜘蛛侠 蝙蝠侠 超人 钢铁侠 美国队长 绿巨人 雷神 哈利波特 白雪公主 灰姑娘 小红帽 灰太狼 喜羊羊 熊大 熊二 光头强 海绵宝宝 派大星 米老鼠 唐老鸭 名侦探柯南 路飞 鸣人 樱桃小丸子 蜡笔小新 大白 小黄人 功夫熊猫 诸葛亮 关羽 武则天 秦始皇 李白"},
+"自然风景":{1:"太阳 月亮 星星 云朵 彩虹 闪电 雪花 山峰 河流 沙滩 海边 贝壳 雪人 瀑布 岛屿 冰山 日出 日落 晚霞 雾",
+2:"火山 珊瑚 银河 流星 冰雹 露珠 峡谷 绿洲 沼泽 梯田 悬崖 冰川 沙漠 森林 草原 湿地 潮汐 龙卷风 地震 海啸 雪崩 溶洞 极光 日食 月食 泥石流 洪水 干旱 台风 暴雨 暴雪 霜冻 朝霞 云海 雾凇 冰挂",
+3:"丹霞地貌 雅丹地貌 黄山 泰山 华山 峨眉山 张家界 九寨沟 黄果树瀑布 长江 黄河 珠江 洞庭湖 鄱阳湖 太湖 青海湖 西湖 洱海 呼伦贝尔草原 青藏高原 黄土高原 长江三峡 虎跳峡 壶口瀑布 撒哈拉沙漠 亚马逊雨林 尼罗河 贝加尔湖 死海 红海 地中海 太平洋 大西洋 印度洋 北冰洋"},
+"植物花草":{1:"大树 花朵 叶子 草地 竹子 松树 荷花 向日葵 玫瑰 樱花 枫叶 仙人掌 蘑菇 小草 树叶 花瓣",
+2:"种子 柳树 梧桐 银杏 柏树 槐树 榕树 棕榈树 椰子树 芭蕉 桑树 枣树 桃树 梨树 苹果树 葡萄藤 爬山虎 芦苇 蒲公英 薰衣草 郁金香 百合花 牡丹花 菊花 梅花 兰花 茉莉花 栀子花 桂花 桃花 杏花 梨花 海棠花 杜鹃花 山茶花 圣诞树",
+3:"含羞草 猪笼草 捕蝇草 昙花 彼岸花 曼陀罗 雪莲花 人参 灵芝 冬虫夏草 何首乌 当归 枸杞 苔藓 地衣 蕨类植物 水葫芦 浮萍 睡莲 王莲 松果 橡果 竹笋 芦笋 香椿 荠菜 艾草 薄荷 罗勒 迷迭香"},
+"运动娱乐":{1:"足球 篮球 游泳 跑步 跳绳 钓鱼 钢琴 吉他 唱歌 跳舞 气球 烟花 滑梯 荡秋千 爱心 风筝 乒乓球 羽毛球 骑车 滑雪 滑冰",
+2:"拳击 射箭 爬山 露营 小提琴 鼓 下棋 打扑克 魔方 积木 跷跷板 旋转木马 过山车 摩天轮 网球 排球 棒球 橄榄球 冰球 高尔夫 保龄球 台球 射击 赛车 滑板 轮滑 攀岩 冲浪 潜水 跳伞 蹦极",
+3:"击剑 柔道 跆拳道 举重 跳水 体操 马拉松 铁人三项 赛艇 帆板 风筝冲浪 滑翔伞 蹦床 平衡木 单杠 双杠 吊环 鞍马 跳马 铅球 铁饼 标枪 链球 跨栏 跳高 跳远 三级跳远 撑竿跳高 摔跤 柔术 空手道 散打 太极 瑜伽 普拉提 广场舞 街舞 芭蕾舞 民族舞"},
+"交通工具":{1:"汽车 自行车 火车 飞机 轮船 公共汽车 出租车 摩托车 救护车 消防车 警车 马车 帆船 热气球 电动车 三轮车",
+2:"高铁 直升机 潜水艇 火箭 挖掘机 拖拉机 婴儿车 面包车 货车 吊车 压路机 洒水车 校车 地铁 轻轨 缆车 飞艇 独木舟 皮划艇 游艇 渔船 货轮 油轮 渡轮 快艇 摩托艇 滑翔机 战斗机 轰炸机 运输机 客机",
+3:"航空母舰 坦克 装甲车 宇宙飞船 空间站 探月车 无人机 平衡车 雪橇 驯鹿车 南瓜车 飞毯 筋斗云 时光机 任意门 竹蜻蜓 核潜艇 驱逐舰 巡洋舰 护卫舰 登陆舰 补给舰 磁悬浮列车 单轨列车 有轨电车 无轨电车 双层巴士 观光巴士 房车 皮卡车 越野车 跑车 敞篷车 礼宾车"},
+"场所建筑":{1:"房子 学校 医院 超市 公园 动物园 城堡 桥梁 灯塔 风车 餐厅 酒店 农场 果园 菜市场 夜市 游泳池 图书馆 电影院 幼儿园 小学 中学 大学 商场 便利店 药店 书店 花店 面包店 咖啡馆 茶馆 酒吧 KTV 健身房 理发店 美容院",
+2:"机场 火车站 银行 邮局 寺庙 教堂 宫殿 别墅 帐篷 树屋 山洞 港口 码头 车站 地铁站 公交站 加油站 停车场 收费站 服务区 派出所 消防站 博物馆 美术馆 科技馆 天文馆 水族馆 植物园 游乐园 水上乐园 滑雪场 溜冰场 体育馆 游泳馆 篮球场 足球场 网球场 高尔夫球场",
+3:"摩天大楼 写字楼 公寓楼 居民楼 四合院 土楼 窑洞 蒙古包 吊脚楼 竹楼 木屋 石屋 冰屋 水塔 烟囱 冷却塔 电视塔 观光塔 钟楼 鼓楼 城墙 城门 烽火台 驿站 客栈 酒楼 茶楼 戏院 剧院 音乐厅 歌剧院 展览馆 会议中心 体育中心"},
+"名胜古迹":{2:"长城 故宫 天安门 东方明珠 黄鹤楼 岳阳楼 滕王阁 兵马俑 布达拉宫 敦煌莫高窟 金字塔 埃菲尔铁塔 自由女神像 比萨斜塔 泰姬陵 悉尼歌剧院",
+3:"颐和园 圆明园 天坛 地坛 雍和宫 恭王府 什刹海 南锣鼓巷 王府井 前门大街 景山公园 北海公园 中山公园 香山公园 卢沟桥 赵州桥 洛阳桥 广济桥 安平桥 苏州园林 拙政园 留园 网师园 狮子林 沧浪亭 寒山寺 灵隐寺 少林寺 白马寺 大雁塔 小雁塔 西安城墙 南京城墙 平遥古城 丽江古城 凤凰古城 乌镇 西塘 周庄 同里"},
+"身体部位":{1:"眼睛 鼻子 嘴巴 耳朵 手 脚 头发 眉毛 牙齿 舌头 脸 脖子 肩膀 胳膊 腿 膝盖",
+2:"心脏 大脑 骨头 脚印 手印 胡子 睫毛 指甲 肚脐 手指 脚趾 手掌 脚掌 手腕 脚踝 手肘 胃 肝 肺 肾 肠 血管 神经 肌肉 皮肤 毛孔 汗毛 指纹 掌纹",
+3:"骷髅 肋骨 脊椎 细胞 DNA 头骨 锁骨 肩胛骨 盆骨 股骨 胫骨 腓骨 尺骨 桡骨 肱骨 颅骨 下颌骨 颧骨 鼻骨 听小骨 舌骨 尾骨 骶骨 髌骨 跟骨 距骨 舟骨 楔骨 骰骨"}
 };
 var WORDS=[];
 Object.keys(BANK).forEach(function(cat){
@@ -406,7 +416,41 @@ var SKETCH={
 "雪人":function(){return [_c(500,520,150,34),_c(500,300,105,32),_c(465,280,11,10),_c(535,280,11,10),_poly([[500,300],[590,322],[500,335]]),_arc(500,330,48,0.2*Math.PI,0.8*Math.PI),_l(375,480,255,390),_l(625,480,745,390),_c(500,480,12,10),_c(500,545,12,10),_rect(420,140,160,26),_rect(448,55,104,90)];},
 "桥梁":function(){return [_arc(500,560,330,Math.PI,2*Math.PI,42),_l(170,560,830,560),_l(300,560,300,430),_l(430,560,430,330),_l(570,560,570,330),_l(700,560,700,430),_arc(360,640,70,0,Math.PI),_arc(560,640,70,0,Math.PI)];},
 "山峰":function(){return [_poly([[140,620],[420,200],[560,400],[650,290],[870,620]]),_poly([[420,200],[475,285],[440,310],[405,280],[368,300]]),_c(790,150,55,24)];},
-"眼睛":function(){return [_arc(500,360,260,1.12*Math.PI,1.88*Math.PI,36),_arc(500,360,260,0.12*Math.PI,0.88*Math.PI,36),_c(500,360,95,30),_c(500,360,42,20),_l(300,215,265,150),_l(500,180,500,105),_l(700,215,735,150)];}
+"眼睛":function(){return [_arc(500,360,260,1.12*Math.PI,1.88*Math.PI,36),_arc(500,360,260,0.12*Math.PI,0.88*Math.PI,36),_c(500,360,95,30),_c(500,360,42,20),_l(300,215,265,150),_l(500,180,500,105),_l(700,215,735,150)];},
+"雨伞":function(){return [_arc(500,400,300,Math.PI,2*Math.PI,40),_arc(350,400,75,0,Math.PI),_arc(500,400,75,0,Math.PI),_arc(650,400,75,0,Math.PI),_l(500,100,500,70),_l(500,400,500,610),_arc(555,610,55,0,Math.PI)];},
+"皇冠":function(){return [_poly([[280,540],[280,300],[420,440],[500,250],[580,440],[720,300],[720,540]]),_l(280,470,720,470),_c(280,265,34,20),_c(500,215,38,20),_c(720,265,34,20),_c(400,505,24,16),_c(500,505,24,16),_c(600,505,24,16)];},
+"螃蟹":function(){var s=[_e(500,430,190,120,34),_l(450,330,430,250),_l(550,330,570,250),_c(428,235,26,18),_c(572,235,26,18),_c(245,300,78,28),_c(755,300,78,28),_l(300,370,360,430),_l(700,370,640,430)];[[330,500,190,580],[345,545,230,640],[670,500,810,580],[655,545,770,640]].forEach(function(p){s.push(_l(p[0],p[1],p[2],p[3]));});s.push(_c(455,420,13,10));s.push(_c(545,420,13,10));return s;},
+"章鱼":function(){var s=[_arc(500,390,185,Math.PI,2*Math.PI,38),_l(315,390,315,470),_l(685,390,685,470),_c(435,360,17,12),_c(565,360,17,12),_arc(500,395,48,0.2*Math.PI,0.8*Math.PI)];[350,440,560,650].forEach(function(x){s.push(_arc(x,545,52,Math.PI,2.15*Math.PI,22));s.push(_l(x-52,545,x-52,470));s.push(_l(x+52,545,x+52,470));});return s;},
+"企鹅":function(){return [_e(500,400,165,235,38),_e(500,465,105,155,32),_c(450,300,14,10),_c(550,300,14,10),_poly([[472,335],[528,335],[500,372]]),_arc(345,430,95,0.55*Math.PI,1.35*Math.PI,26),_arc(655,430,95,-0.35*Math.PI,0.45*Math.PI,26),_e(430,655,62,24,20),_e(570,655,62,24,20)];},
+"草莓":function(){var s=[_arc(420,330,115,0.7*Math.PI,1.8*Math.PI,28),_arc(580,330,115,1.2*Math.PI,0.3*Math.PI,28),_l(330,400,500,650),_l(670,400,500,650),_poly([[500,255],[410,180],[460,275],[500,170],[545,275],[595,180]]),_l(500,255,515,140)];[[430,380],[520,365],[590,420],[465,470],[545,510],[500,575]].forEach(function(p){s.push(_e(p[0],p[1],9,15,10));});return s;},
+"樱桃":function(){return [_c(385,520,125,34),_c(625,545,110,32),_arc(560,330,190,0.75*Math.PI,1.45*Math.PI,30),_arc(640,360,150,0.7*Math.PI,1.35*Math.PI,28),_e(690,190,105,48,24),_arc(345,475,52,1.05*Math.PI,1.65*Math.PI)];},
+"柠檬":function(){return [_e(500,400,250,145,38),_c(248,400,30,18),_c(752,400,30,18),_e(640,225,82,40,22),_l(565,265,520,300),_arc(500,400,165,1.15*Math.PI,1.7*Math.PI,26)];},
+"汉堡":function(){var s=[_arc(500,330,240,Math.PI,2*Math.PI,40),_l(260,330,740,330),_arc(500,505,235,0,Math.PI,38),_l(265,505,735,505)];var w=[];for(var i=0;i<=20;i++){w.push([270+i*23,385+((i%2)?26:-6)]);}s.push(w);s.push(_rect(285,435,430,42));[[400,245],[500,205],[600,245],[455,285],[555,285]].forEach(function(p){s.push(_e(p[0],p[1],10,17,10));});return s;},
+"棒棒糖":function(){return [_c(500,300,190,40),_c(500,300,135,34),_c(500,300,82,28),_c(500,300,34,18),_l(500,490,500,680),_l(455,490,455,680),_l(545,490,545,680)];},
+"糖果":function(){return [_c(500,380,135,36),_poly([[380,330],[215,245],[255,380],[215,515],[380,435]]),_poly([[620,330],[785,245],[745,380],[785,515],[620,435]]),_arc(500,380,80,1.1*Math.PI,1.75*Math.PI,24)];},
+"帐篷":function(){return [_poly([[500,180],[840,620],[160,620]]),_poly([[500,360],[635,620],[365,620]]),_l(500,180,500,105),_poly([[500,105],[575,128],[500,152]]),_l(285,620,500,300),_l(715,620,500,300)];},
+"城堡":function(){return [_rect(360,330,280,320),_rect(235,250,125,400),_rect(640,250,125,400),_l(235,250,235,205),_l(297,250,297,205),_l(360,250,360,205),_l(640,250,640,205),_l(702,250,702,205),_l(765,250,765,205),_l(360,330,360,285),_l(453,330,453,285),_l(547,330,547,285),_l(640,330,640,285),_arc(500,650,62,Math.PI,2*Math.PI),_l(438,650,438,545),_l(562,650,562,545),_rect(275,340,45,70),_rect(680,340,45,70),_l(500,285,500,200),_poly([[500,200],[575,222],[500,245]])];},
+"灯塔":function(){return [_poly([[430,650],[465,300],[535,300],[570,650]]),_l(452,430,548,430),_l(442,540,558,540),_rect(450,215,100,85),_poly([[435,215],[500,140],[565,215]]),_c(500,258,26,18),_l(390,235,265,190),_l(390,285,270,320),_l(610,235,735,190),_l(610,285,730,320),_arc(320,680,75,0,Math.PI),_arc(500,680,75,0,Math.PI),_arc(680,680,75,0,Math.PI)];},
+"风车":function(){var s=[_poly([[420,660],[470,360],[530,360],[580,660]]),_arc(500,660,42,Math.PI,2*Math.PI),_l(458,660,458,590),_l(542,660,542,590),_c(500,330,30,20)];[[500,330,500,110],[500,330,720,330],[500,330,500,550],[500,330,280,330]].forEach(function(p){s.push(_l(p[0],p[1],p[2],p[3]));});s.push(_poly([[500,110],[575,150],[500,215]]));s.push(_poly([[720,330],[680,405],[615,330]]));s.push(_poly([[500,550],[425,510],[500,445]]));s.push(_poly([[280,330],[320,255],[385,330]]));return s;},
+"摩天轮":function(){var s=[_c(500,340,235,44),_c(500,340,32,20),_l(500,340,355,665),_l(500,340,645,665),_l(300,670,700,670)];for(var i=0;i<8;i++){var a=i/8*Math.PI*2,x=500+235*Math.cos(a),y=340+235*Math.sin(a);s.push(_l(500,340,x,y));s.push(_rect(x-34,y-6,68,52));}return s;},
+"滑梯":function(){return [_l(300,650,300,260),_l(395,650,395,260),_l(300,360,395,360),_l(300,460,395,460),_l(300,560,395,560),_l(395,260,760,600),_l(395,330,760,670),_arc(760,635,42,-0.5*Math.PI,0.55*Math.PI,20),_l(250,260,450,260),_l(250,205,450,205),_l(250,205,250,260),_l(450,205,450,260)];},
+"篮球":function(){return [_c(500,370,215,42),_l(285,370,715,370),_l(500,155,500,585),_arc(330,370,150,-0.5*Math.PI,0.5*Math.PI,30),_arc(670,370,150,0.5*Math.PI,1.5*Math.PI,30)];},
+"羽毛球":function(){return [_arc(500,520,105,0,Math.PI,30),_l(395,520,605,520),_poly([[410,520],[300,180],[700,180],[590,520]]),_l(455,520,400,180),_l(500,520,500,180),_l(545,520,600,180),_l(340,320,660,320),_l(375,425,625,425)];},
+"吉他":function(){return [_c(430,500,155,36),_c(520,385,112,32),_c(475,450,52,24),_poly([[575,320],[790,105],[845,160],[630,375]]),_l(790,105,860,75),_l(845,160,915,130),_l(860,75,915,130),_l(455,560,585,430),_rect(395,545,110,26)];},
+"鼓":function(){return [_e(500,300,235,72,38),_l(265,300,265,520),_l(735,300,735,520),_arc(500,520,235,0,Math.PI,38),_l(330,365,430,500),_l(670,365,570,500),_l(300,180,470,300),_l(700,180,530,300),_c(292,172,20,14),_c(708,172,20,14)];},
+"礼物盒":function(){return [_rect(300,330,400,320),_rect(265,245,470,90),_l(500,245,500,650),_l(445,245,445,650),_l(555,245,555,650),_e(425,185,82,48,24),_e(580,185,82,48,24),_c(500,215,30,20)];},
+"灯笼":function(){var s=[_e(500,380,205,185,40),_rect(435,150,130,45),_rect(435,565,130,45),_l(500,150,500,85),_l(500,610,500,660)];[-120,-60,0,60,120].forEach(function(dx){s.push(_arc(500+dx,380,185,1.35*Math.PI,1.65*Math.PI,18));s.push(_arc(500+dx,380,185,0.35*Math.PI,0.65*Math.PI,18));});[465,500,535].forEach(function(x){s.push(_l(x,660,x,710));});return s;},
+"圣诞树":function(){var s=[_poly([[500,120],[640,330],[360,330]]),_poly([[500,255],[690,485],[310,485]]),_poly([[500,400],[740,630],[260,630]]),_rect(465,630,70,65)];var p=[];for(var i=0;i<=10;i++){var a=-Math.PI/2+i*Math.PI/5,r=i%2?26:62;p.push([500+r*Math.cos(a),95+r*Math.sin(a)]);}s.push(p);[[455,300],[550,345],[420,445],[585,470],[500,545],[390,575],[620,580]].forEach(function(q){s.push(_c(q[0],q[1],17,14));});return s;},
+"南瓜":function(){return [_e(500,430,255,190,40),_e(500,430,165,190,36),_e(500,430,75,190,30),_poly([[475,255],[505,150],[555,165],[530,255]]),_arc(610,205,62,1.15*Math.PI,1.95*Math.PI,24)];},
+"玉米":function(){var s=[_e(500,360,125,235,36),_arc(385,560,120,0.65*Math.PI,1.55*Math.PI,26),_arc(615,560,120,-0.55*Math.PI,0.35*Math.PI,26),_l(385,560,300,690),_l(615,560,700,690)];[215,300,385,470].forEach(function(y){s.push(_l(395,y,605,y));});[440,500,560].forEach(function(x){s.push(_l(x,150,x,570));});return s;},
+"辣椒":function(){return [_arc(520,360,215,0.35*Math.PI,1.5*Math.PI,36),_arc(565,320,175,0.3*Math.PI,1.35*Math.PI,32),_l(330,560,420,640),_poly([[640,205],[745,140],[720,250],[620,285]]),_l(700,180,770,105)];},
+"火箭":function(){return [_arc(500,330,135,1.18*Math.PI,1.82*Math.PI,30),_l(385,300,385,520),_l(615,300,615,520),_l(385,520,615,520),_c(500,345,52,26),_poly([[385,430],[270,590],[385,590]]),_poly([[615,430],[730,590],[615,590]]),_poly([[455,520],[500,680],[545,520]]),_poly([[478,520],[500,610],[522,520]])];},
+"机器人":function(){return [_rect(360,190,280,205),_l(500,190,500,115),_c(500,95,26,18),_c(440,280,26,18),_c(560,280,26,18),_rect(445,340,110,28),_rect(385,430,230,165),_c(500,505,42,24),_l(385,470,290,560),_l(615,470,710,560),_c(282,572,30,20),_c(718,572,30,20),_l(450,595,450,680),_l(550,595,550,680),_l(405,685,495,685),_l(505,685,595,685)];},
+"耳机":function(){return [_arc(500,430,245,1.05*Math.PI,1.95*Math.PI,40),_rect(225,400,105,190),_rect(670,400,105,190),_arc(330,495,95,-0.5*Math.PI,0.5*Math.PI,26),_arc(670,495,95,0.5*Math.PI,1.5*Math.PI,26),_arc(690,590,95,0.15*Math.PI,0.85*Math.PI,24),_c(598,650,24,16)];},
+"相机":function(){return [_rect(235,260,530,340),_rect(420,195,160,65),_c(500,430,118,36),_c(500,430,68,28),_c(500,430,28,18),_rect(285,305,95,58),_c(695,320,24,16),_l(235,360,765,360)];},
+"电视":function(){return [_rect(255,230,490,345),_rect(300,270,400,265),_poly([[465,330],[465,475],[590,402]]),_l(500,230,365,105),_l(500,230,640,105),_c(365,100,17,12),_c(640,100,17,12),_l(500,575,500,640),_l(385,645,615,645)];},
+"鞋子":function(){return [_poly([[255,560],[255,300],[400,300],[470,430],[720,500],[760,560]]),_l(235,560,780,560),_l(235,620,780,620),_l(235,560,235,620),_l(780,560,780,620),_l(330,370,430,370),_l(365,425,465,425),_arc(640,525,55,1.1*Math.PI,1.9*Math.PI,20)];},
+"手套":function(){return [_arc(480,300,150,Math.PI,2*Math.PI,36),_l(330,300,330,600),_l(630,300,630,600),_l(330,600,630,600),_arc(660,470,78,-0.55*Math.PI,0.75*Math.PI,28),_l(610,405,690,400),_l(330,530,630,530),_l(420,215,420,330),_l(540,215,540,330)];}
 };
 
 /* ================= 状态 ================= */
@@ -421,12 +465,17 @@ function newState(){
 return {mode:"online",room:"",meId:"p"+Math.random().toString(36).slice(2,10),meName:"",
 isHost:false,hostId:null,phase:"home",players:[],settings:{time:90,per:1},
 order:[],round:0,totalRounds:0,gameId:0,drawerId:null,word:null,wordMeta:null,
-myWord:null,candidates:null,hostCandidates:null,endsAt:0,duration:90,
+myWord:null,candidates:null,candRound:-1,candGame:-1,wordRound:-1,wordGame:-1,
+hostCandidates:null,endsAt:0,duration:90,
 strokes:[],messages:[],usedWords:[],gains:{},revealedWord:null,roundNote:"",
 lastHostAt:0,joined:false,pendingChats:{},localLobby:false};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[], sketchTimer=null;
+/* 词库牌堆（房主持有，跨局保留）：抽过的候选词整组移出牌堆，
+   一局内和再来一局都不会重复出词，直到整副牌快抽完才洗牌，
+   洗牌时也避开最近出过的 60 个词 */
+var wordDeck=[], sketchDeck=[], offeredWords=[], offeredSketch=[];
 var curColor=COLORS[0], curWidth=10, erasing=false;
 var drawingNow=null, sendBuffer=[], sendTimer=null;
 
@@ -597,12 +646,16 @@ return {id:str(x&&x.id,80),kind:["chat","sys","good"].indexOf(x&&x.kind)>=0?x.ki
 fromId:str(x&&x.fromId,40),name:str(x&&x.name,10),text:str(x&&x.text,200),
 color:validColor(x&&x.color)};});
 applyState(m.state);redrawAll();renderMessages(true);
-if(m.word)S.myWord=str(m.word,20);
-if(m.candidates){S.candidates=sanCandidates(m.candidates);renderChoose();}
+if(m.word){S.myWord=str(m.word,20);
+S.wordRound=Math.round(num(m.wordRound,-1,99));S.wordGame=Math.round(num(m.wordGame,-1,999999));renderAll();}
+if(m.candidates){S.candidates=sanCandidates(m.candidates);
+S.candRound=Math.round(num(m.candRound,-1,99));S.candGame=Math.round(num(m.candGame,-1,999999));renderChoose();}
 return;
 }
-if(m.type==="word"&&m.to===S.meId){S.myWord=str(m.word,20);renderAll();return;}
-if(m.type==="candidates"&&m.to===S.meId){S.candidates=sanCandidates(m.list);renderChoose();return;}
+if(m.type==="word"&&m.to===S.meId){S.myWord=str(m.word,20);
+S.wordRound=Math.round(num(m.round,-1,99));S.wordGame=Math.round(num(m.game,-1,999999));renderAll();return;}
+if(m.type==="candidates"&&m.to===S.meId){S.candidates=sanCandidates(m.list);
+S.candRound=Math.round(num(m.round,-1,99));S.candGame=Math.round(num(m.game,-1,999999));renderChoose();return;}
 if(m.type==="msg"){S.lastHostAt=Date.now();applyMsg(m.msg);return;}
 if(m.type==="hint"&&m.to===S.meId){
 applyMsg({id:uid(),kind:"sys",text:str(m.text,200)});return;
@@ -614,8 +667,9 @@ if(m.type==="clear"&&m.from!==S.meId){clearStrokes();return;}
 function sendSync(toId){
 var m={type:"sync",to:toId,strokes:S.strokes,messages:S.messages.slice(-80),state:publicState()};
 if(toId===S.drawerId){
-if(S.phase==="drawing"&&S.word)m.word=S.word.w;
-if(S.phase==="choosing"&&S.hostCandidates)m.candidates=S.hostCandidates;
+if(S.phase==="drawing"&&S.word){m.word=S.word.w;m.wordRound=S.round;m.wordGame=S.gameId;}
+if(S.phase==="choosing"&&S.hostCandidates){
+m.candidates=S.hostCandidates;m.candRound=S.round;m.candGame=S.gameId;}
 }
 publish(m);
 }
@@ -658,9 +712,14 @@ S.revealedWord=st.revealedWord?str(st.revealedWord,20):null;
 S.roundNote=str(st.roundNote,60);
 S.joined=true;
 if(S.round!==prevRound||S.gameId!==prevGame){
-S.strokes=[];S.myWord=null;S.candidates=null;redrawAll();
+S.strokes=[];redrawAll();
+/* 候选词/题目可能比回合状态先到（双通道乱序），
+   只要标记的轮次对得上就保留，不能清掉，否则画手没法选词 */
+if(!(S.candRound===S.round&&S.candGame===S.gameId))S.candidates=null;
+if(!(S.wordRound===S.round&&S.wordGame===S.gameId))S.myWord=null;
 }
-if(prevPhase!==S.phase&&S.phase==="choosing"){S.myWord=null;}
+if(prevPhase!==S.phase&&S.phase==="choosing"&&
+!(S.wordRound===S.round&&S.wordGame===S.gameId)){S.myWord=null;}
 renderAll();
 }
 
@@ -677,17 +736,46 @@ applyMsg(msg);
 if(S.mode==="online"&&S.isHost)publish({type:"msg",msg:msg});
 return msg;
 }
-function pickCandidates(){
-var pool=WORDS.filter(function(x){return S.usedWords.indexOf(x.w)<0;});
-if(pool.length<10){S.usedWords=[];pool=WORDS.slice();}
-var out=[],guard=0;
-while(out.length<3&&guard++<200){
-var c=pool[Math.floor(Math.random()*pool.length)];
-if(out.some(function(x){return x.w===c.w;}))continue;
-if(out.length&&Math.random()<0.7&&out.some(function(x){return x.d===c.d;}))continue;
-out.push(c);
+function shuffleArr(a){
+for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}
+return a;
 }
+function refillDeck(){
+var hasD={};
+wordDeck.forEach(function(x){hasD[x.d]=1;});
+if(wordDeck.length>=60&&hasD[1]&&hasD[2]&&hasD[3])return;
+var inDeck={},recent={};
+wordDeck.forEach(function(x){inDeck[x.w]=1;});
+offeredWords.slice(-60).forEach(function(w){recent[w]=1;});
+var fresh=WORDS.filter(function(x){return !inDeck[x.w]&&!recent[x.w];});
+wordDeck=wordDeck.concat(shuffleArr(fresh));
+}
+function pickCandidates(){
+refillDeck();
+var out=[];
+/* 尽量凑齐简单/中等/困难各一个，让画手有得选 */
+[1,2,3].forEach(function(d){
+for(var i=0;i<wordDeck.length;i++){
+if(wordDeck[i].d===d){out.push(wordDeck.splice(i,1)[0]);break;}
+}
+});
+while(out.length<3&&wordDeck.length)out.push(wordDeck.shift());
+out.forEach(function(c){offeredWords.push(c.w);});
+if(offeredWords.length>3000)offeredWords=offeredWords.slice(-500);
 return out;
+}
+function pickSketchWord(){
+if(sketchDeck.length<10){
+var inDeck={},recent={};
+sketchDeck.forEach(function(w){inDeck[w]=1;});
+offeredSketch.slice(-25).forEach(function(w){recent[w]=1;});
+var fresh=Object.keys(SKETCH).filter(function(w){return !inDeck[w]&&!recent[w];});
+sketchDeck=sketchDeck.concat(shuffleArr(fresh));
+}
+var w=sketchDeck.shift();
+offeredSketch.push(w);offeredWords.push(w);
+if(offeredSketch.length>1000)offeredSketch=offeredSketch.slice(-200);
+return WORDS.filter(function(x){return x.w===w;})[0]||{w:w,c:"简笔画",d:1};
 }
 function hostStartGame(){
 S.players=S.players.filter(function(p){return p.online||p.bot;});
@@ -697,7 +785,7 @@ S.players.forEach(function(p){p.score=0;p.correct=false;});
 S.order=S.players.map(function(p){return p.id;});
 for(var i=S.order.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=S.order[i];S.order[i]=S.order[j];S.order[j]=t;}
 S.totalRounds=S.order.length*S.settings.per;
-S.round=0;S.gameId++;S.usedWords=[];S.messages=[];
+S.round=0;S.gameId++;S.messages=[];
 renderMessages(true);
 sysMsg("游戏开始！共 "+S.totalRounds+" 轮，轮流画画");
 hostNextRound();
@@ -712,11 +800,8 @@ S.strokes=[];redrawAll();
 if(S.mode==="online")publish({type:"clear"});
 var d=drawer();
 if(d&&d.bot){
-/* 电脑画手：从简笔画词里选 */
-var keys=Object.keys(SKETCH).filter(function(k){return S.usedWords.indexOf(k)<0;});
-if(!keys.length){S.usedWords=[];keys=Object.keys(SKETCH);}
-var w=keys[Math.floor(Math.random()*keys.length)];
-var meta=WORDS.filter(function(x){return x.w===w;})[0]||{w:w,c:"简笔画",d:1};
+/* 电脑画手：从简笔画牌堆里抽，同样不重复 */
+var meta=pickSketchWord();
 S.hostCandidates=[meta];
 S.phase="choosing";S.duration=2;S.endsAt=Date.now()+2000;
 sysMsg("第 "+(S.round+1)+" 轮，"+d.name+" 正在想画什么…");
@@ -727,18 +812,24 @@ return;
 S.hostCandidates=pickCandidates();
 S.phase="choosing";S.duration=15;S.endsAt=Date.now()+15000;
 sysMsg("第 "+(S.round+1)+" 轮，轮到 "+(d?d.name:"")+" 画画");
-if(S.drawerId===S.meId){S.candidates=S.hostCandidates;}
-else if(S.mode==="online"){publish({type:"candidates",to:S.drawerId,list:S.hostCandidates});}
-broadcastState();renderAll();renderChoose();
+/* 每一轮都让新画手自己选词；候选词带上轮次标记，
+   双通道乱序到达时也不会被回合状态清掉 */
+if(S.drawerId===S.meId){
+S.candidates=S.hostCandidates;S.candRound=S.round;S.candGame=S.gameId;
+}else S.candidates=null;
+broadcastState();
+if(S.drawerId!==S.meId&&S.mode==="online")
+publish({type:"candidates",to:S.drawerId,list:S.hostCandidates,round:S.round,game:S.gameId});
+renderAll();renderChoose();
 }
 function hostChooseWord(cand){
 if(S.phase!=="choosing")return;
-S.word=cand;S.usedWords.push(cand.w);
+S.word=cand;
 S.wordMeta={len:cand.w.length,cat:cand.c,diff:cand.d};
 S.phase="drawing";S.duration=S.settings.time;S.endsAt=Date.now()+S.settings.time*1000;
 S.candidates=null;
-if(S.drawerId===S.meId)S.myWord=cand.w;
-else if(S.mode==="online")publish({type:"word",to:S.drawerId,word:cand.w});
+if(S.drawerId===S.meId){S.myWord=cand.w;S.wordRound=S.round;S.wordGame=S.gameId;}
+else if(S.mode==="online")publish({type:"word",to:S.drawerId,word:cand.w,round:S.round,game:S.gameId});
 broadcastState();renderAll();
 if(S.mode==="single")startBotPlay();
 }
@@ -803,7 +894,7 @@ clearBotTimers();
 S.phase="lobby";S.localLobby=false;S.round=0;S.totalRounds=0;S.order=[];
 S.drawerId=null;S.word=null;S.wordMeta=null;S.myWord=null;
 S.candidates=null;S.hostCandidates=null;S.revealedWord=null;S.roundNote="";
-S.gains={};S.endsAt=0;S.usedWords=[];S.strokes=[];redrawAll();
+S.gains={};S.endsAt=0;S.strokes=[];redrawAll();
 S.players=S.players.filter(function(p){return p.online||p.bot;});
 S.players.forEach(function(p){p.correct=false;p.score=0;});
 $("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
@@ -1140,6 +1231,9 @@ updateTimer();
 function renderChoose(){
 var modal=$("modal-choose");
 if(S.phase==="choosing"&&isDrawer()&&S.candidates&&S.candidates.length){
+var key=S.gameId+"|"+S.round+"|"+S.candidates.map(function(c){return c.w;}).join(",");
+if(renderChoose._key===key&&!modal.classList.contains("hidden"))return;
+renderChoose._key=key;
 modal.classList.remove("hidden");
 $("cand-list").innerHTML="";
 S.candidates.forEach(function(c){
@@ -1153,7 +1247,7 @@ else publish({type:"choose",word:c.w});
 };
 $("cand-list").appendChild(b);
 });
-}else modal.classList.add("hidden");
+}else{renderChoose._key="";modal.classList.add("hidden");}
 }
 function rankRows(withGain){
 var sorted=S.players.slice().sort(function(a,b){return b.score-a.score;});
@@ -1226,7 +1320,7 @@ if(ct&&S.phase==="choosing")ct.textContent=remain+" 秒内选好，超时自动�
 }
 
 /* ================= 主循环 ================= */
-var lastPingAt=0,lastStateAt=0,lastJoinAt=0;
+var lastPingAt=0,lastStateAt=0,lastJoinAt=0,lastCandAt=0,lastWordAt=0,lastSyncReqAt=0;
 setInterval(function(){
 if(S.phase==="home")return;
 updateTimer();
@@ -1244,8 +1338,24 @@ if(!p.bot&&p.id!==S.meId&&p.online&&now-(p.lastSeen||0)>16000){p.online=false;ch
 });
 if(changed){broadcastState();renderAll();}
 if(S.mode==="online"&&now-lastStateAt>4000){lastStateAt=now;broadcastState();}
+/* 候选词/题目定时重发，防丢包导致画手选不了词 */
+if(S.mode==="online"&&S.phase==="choosing"&&S.drawerId!==S.meId&&
+S.hostCandidates&&now-lastCandAt>3000){
+lastCandAt=now;
+publish({type:"candidates",to:S.drawerId,list:S.hostCandidates,round:S.round,game:S.gameId});
+}
+if(S.mode==="online"&&S.phase==="drawing"&&S.drawerId!==S.meId&&
+S.word&&now-lastWordAt>5000){
+lastWordAt=now;
+publish({type:"word",to:S.drawerId,word:S.word.w,round:S.round,game:S.gameId});
+}
 }else if(S.mode==="online"){
 if(now-lastPingAt>4000){lastPingAt=now;publish({type:"ping"},false);}
+/* 轮到我画却没收到候选词/题目：主动向房主补要 */
+if(((S.phase==="choosing"&&isDrawer()&&!S.candidates)||
+(S.phase==="drawing"&&isDrawer()&&!S.myWord))&&now-lastSyncReqAt>2500){
+lastSyncReqAt=now;publish({type:"syncReq"});
+}
 if(!S.joined&&now-lastJoinAt>2000){lastJoinAt=now;sendJoin();}
 var stale=S.joined&&now-S.lastHostAt>12000;
 $("reconnect-banner").classList.toggle("hidden",!stale);
