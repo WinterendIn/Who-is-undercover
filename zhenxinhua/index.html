@@ -74,6 +74,10 @@ padding:5px 12px 5px 5px;background:var(--card);font-weight:600;font-size:15px;m
 color:#fff;font-weight:800;font-size:16px;flex:none;border:2px solid var(--ink)}
 .badge{font-size:12px;background:var(--sun);color:#4a3200;border-radius:6px;padding:1px 6px;font-weight:800}
 .badge.cur{background:var(--coral);color:#fff}
+.kickbtn{min-height:32px;padding:3px 11px;font-size:13px;border-radius:999px;color:var(--coral);
+border-color:var(--coral);box-shadow:none;margin-left:2px;flex:none}
+.kickhint{border:2px dashed var(--sun);border-radius:14px;padding:11px 13px;font-size:16px;
+font-weight:800;margin:12px 0 0;line-height:1.6}
 .seg{display:flex;gap:8px;margin:6px 0 2px;flex-wrap:wrap}
 .seg button{flex:1;box-shadow:none;border-color:var(--line);min-width:86px}
 .seg button.on{background:var(--coral);color:#fff;border-color:var(--ink)}
@@ -216,6 +220,7 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 2. 被选中的人选 <b>真心话</b> 回答问题，或选 <b>大冒险</b> 完成任务，抽题卡翻开就是题目。<br>
 3. 每轮可以换一题；实在不想做可以跳过，但要接受一个随机小惩罚。<br>
 4. 其他人可以点赞起哄、聊天发消息，气氛拉满再进入下一轮。<br>
+5. 有人掉线太久，房主可以把他踢出，房间保留继续玩，后来者输房间号就能加入补位。<br>
 不用下载、不用登录注册，把房间号发到群里就能一起玩（2–12 人）。
 </div>
 
@@ -254,6 +259,7 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 <div style="height:14px"></div>
 <button class="btn-main" id="btn-start">开始游戏</button>
 <p class="netline" id="lobby-tip"></p>
+<p class="netline hidden" id="lobby-kick-tip">朋友掉线太久？点他名字旁的「踢出」移出，房间保留，新朋友输房间号可加入补位</p>
 <div class="row" style="margin-top:8px">
 <button class="btn-ghost" id="btn-copy-invite">复制邀请</button>
 <button class="btn-ghost" id="btn-leave-lobby">离开房间</button>
@@ -335,6 +341,18 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 <div class="row" style="margin-top:10px">
 <button class="btn-ghost" id="fb-copy">复制到群里发</button>
 <button class="btn-ghost" id="fb-close">关闭</button>
+</div>
+</div>
+</div>
+
+<!-- ===== 二次确认 ===== -->
+<div class="modal hidden" id="modal-confirm">
+<div class="sheet">
+<h2 id="confirm-title">确认</h2>
+<p class="sub" id="confirm-text"></p>
+<div class="row">
+<button class="btn-ghost" id="confirm-cancel">取消</button>
+<button class="btn-main" id="confirm-ok" style="width:auto">确定踢出</button>
 </div>
 </div>
 </div>
@@ -487,7 +505,8 @@ settings:{level:"friend",pick:"random",time:0},
 round:0,gameId:0,currentId:null,lastId:null,rotateIdx:-1,
 choice:null,card:null,swapUsed:false,likes:0,penalty:null,note:"",
 spinEndsAt:0,endsAt:0,duration:0,used:{truth:[],dare:[]},
-messages:[],lastHostAt:0,joined:false,pendingChats:{},localLobby:false};
+messages:[],lastHostAt:0,joined:false,pendingChats:{},localLobby:false,
+seq:0,lastSeq:0,kicked:{},kickedIds:{}};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[];
@@ -496,8 +515,8 @@ function me(){return S.players.filter(function(p){return p.id===S.meId;})[0];}
 function playerById(id){return S.players.filter(function(p){return p.id===id;})[0];}
 function current(){return playerById(S.currentId);}
 function isCurrent(){return S.currentId===S.meId;}
-function toast(t){var el=$("toast");el.textContent=t;el.classList.remove("hidden");
-clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.add("hidden");},2600);}
+function toast(t,ms){var el=$("toast");el.textContent=t;el.classList.remove("hidden");
+clearTimeout(toast._t);toast._t=setTimeout(function(){el.classList.add("hidden");},ms||2600);}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){
 return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 function validColor(c){return /^#[0-9a-f]{6}$/i.test(c||"")?c:null;}
@@ -520,6 +539,11 @@ function botLater(fn,ms){botTimers.push(setTimeout(fn,ms));}
 
 /* ================= MQTT 双通道 ================= */
 var clients=[], outQueue=[];
+var lastAnyMsgAt=0,lastRebuildAt=0,lastSelfHealAt=0,lastSyncReqAt=0,lastConnTryAt=0,lastVisibleAt=0,lastFullToastAt=0;
+var confirmCb=null;
+/* 在线判定：心跳 5 秒，连续 40 秒（约 8 次心跳）没任何消息才算离线，
+   短暂抖动/切后台不标离线；收到任何消息立即恢复在线。 */
+var OFFLINE_MS=40000, HEARTBEAT_MS=5000;
 function topic(){return "winter/zhenxinhua/"+S.room+"/msg";}
 function anyConnected(){return clients.some(function(c){return c.connected;});}
 function connectBrokers(){
@@ -533,12 +557,12 @@ var entry={idx:idx,connected:false,client:null};
 try{
 entry.client=mqtt.connect(BROKERS[idx],{
 clientId:"zxh_"+S.meId+"_"+idx+"_"+Math.random().toString(36).slice(2,6),
-keepalive:25,reconnectPeriod:2500,connectTimeout:9000,clean:true});
+keepalive:45,reconnectPeriod:3000,connectTimeout:10000,clean:true});
 }catch(e){return;}
 clients.push(entry);
 entry.client.on("connect",function(){
 entry.connected=true;
-entry.client.subscribe(topic(),{qos:0});
+entry.client.subscribe(topic(),{qos:1});
 flushQueue();updateNet();
 if(S.isHost)broadcastState();
 else if(S.mode==="online"&&S.room)sendJoin();
@@ -555,18 +579,30 @@ entry.client.on("close",function(){entry.connected=false;updateNet();});
 entry.client.on("offline",function(){entry.connected=false;updateNet();});
 entry.client.on("error",function(){entry.connected=false;updateNet();});
 }
-function publish(obj,queueIfOffline){
+function publish(obj,queueIfOffline,qos){
 obj.id=obj.id||uid();obj.from=S.meId;obj.ts=Date.now();
 var payload=JSON.stringify(obj),sent=false;
-clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:0});sent=true;}catch(e){}}});
-if(!sent&&queueIfOffline!==false&&outQueue.length<600)outQueue.push(payload);
+var q=(qos==null?1:qos);
+clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:q});sent=true;}catch(e){}}});
+if(!sent&&queueIfOffline!==false&&outQueue.length<600)
+outQueue.push({topic:topic(),payload:payload,at:Date.now(),qos:q});
 return sent;
+}
+/* 关键操作（选类型/完成/跳过等）2.6 秒后补发一次，房主端有阶段校验，重复收到无副作用 */
+function publishAction(obj){
+publish(obj);
+var copy={};for(var k in obj)copy[k]=obj[k];
+setTimeout(function(){
+if(S.mode==="online"&&!S.isHost&&S.phase!=="home")publish(copy);
+},2600);
 }
 function flushQueue(){
 if(!anyConnected())return;
 var q=outQueue;outQueue=[];
-q.forEach(function(payload){
-clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:0});}catch(e){}}});
+var now=Date.now(),tp=topic();
+q.forEach(function(item){
+if(item.topic!==tp||now-item.at>60000)return;
+clients.forEach(function(c){if(c.connected){try{c.client.publish(tp,item.payload,{qos:item.qos});}catch(e){}}});
 });
 }
 function updateNet(){
@@ -579,16 +615,37 @@ if(t)t.textContent=txt;
 });
 }
 function forceReconnect(){
+if(S.mode!=="online"||!S.room)return;
+if(!clients.length){connectBrokers();return;}
 clients.forEach(function(c){if(!c.connected&&c.client){try{c.client.reconnect();}catch(e){}}});
-if(S.mode==="online"&&S.room&&!S.isHost)sendJoin();
-if(S.isHost&&S.mode==="online")broadcastState();
+if(S.isHost)broadcastState();
+else{publish({type:"ping"},false,0);if(S.joined)publish({type:"syncReq"});else sendJoin();}
 }
-document.addEventListener("visibilitychange",function(){if(!document.hidden)forceReconnect();});
+/* 连接假死（显示已连接却收不到消息）时整条通道推倒重连 */
+function rebuildClients(){
+var now=Date.now();
+if(now-lastRebuildAt<20000)return;
+lastRebuildAt=now;
+clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
+clients=[];
+connectBrokers();
+}
+function onVisible(){
+if(document.hidden)return;
+var now=Date.now();
+if(now-lastVisibleAt<1500)return;
+lastVisibleAt=now;
+forceReconnect();
+}
+document.addEventListener("visibilitychange",onVisible);
+window.addEventListener("pageshow",onVisible);
+window.addEventListener("focus",onVisible);
 window.addEventListener("online",forceReconnect);
 
 /* ================= 网络消息 ================= */
 function sendJoin(){publish({type:"join",name:S.meName});}
 function handleNet(m){
+if(m.from!==S.meId)lastAnyMsgAt=Date.now();
 if(m.from===S.meId&&m.type!=="msg"&&m.type!=="state")return;
 if(S.isHost)handleHostNet(m);else handleClientNet(m);
 }
@@ -596,7 +653,10 @@ function handleHostNet(m){
 var p=playerById(m.from);
 if(m.type==="join"){
 var name=String(m.name||"玩家").slice(0,10);
-var exist=S.players.filter(function(x){return x.name===name&&!x.bot;})[0];
+/* 被踢者本局同昵称/同设备不能挤回 */
+if(S.kicked[name]||S.kickedIds[m.from]){publish({type:"kicked",to:m.from});return;}
+/* 同昵称重连回原座位，但房主座位不许被同名顶掉 */
+var exist=S.players.filter(function(x){return x.name===name&&!x.bot&&x.id!==S.meId;})[0];
 if(exist){
 var oldId=exist.id;
 if(oldId!==m.from){
@@ -609,10 +669,15 @@ sendSync(m.from);broadcastState();renderAll();return;
 }
 if(S.players.length>=12){publish({type:"full",to:m.from});return;}
 S.players.push(newPlayer(m.from,name,false));
-sysMsg(name+" 入座了");
+sysMsg(S.phase==="lobby"?(name+" 入座了"):(name+" 加入了房间，下一轮参与 🎉"));
 sendSync(m.from);broadcastState();renderAll();return;
 }
-if(!p)return;
+if(!p){
+/* 不在名单里却在发消息：被踢的再告知一次，其他人请他重新入座自愈 */
+if(S.kickedIds[m.from])publish({type:"kicked",to:m.from});
+else if(m.type==="syncReq"||m.type==="ping")publish({type:"rejoin",to:m.from});
+return;
+}
 p.lastSeen=Date.now();
 if(!p.online){p.online=true;broadcastState();renderAll();}
 if(m.type==="ping")return;
@@ -637,7 +702,11 @@ return {id:id,name:name,online:true,bot:!!bot,lastSeen:Date.now(),
 color:nextAvColor(),picked:0,done:0,skips:0};
 }
 function handleClientNet(m){
-if(m.type==="full"&&m.to===S.meId){toast("房间已满（最多 12 人）");return;}
+if(m.type==="full"&&m.to===S.meId){S.lastHostAt=Date.now();
+if(Date.now()-lastFullToastAt>8000){lastFullToastAt=Date.now();toast("房间已满（最多 12 人），有人离开后会自动入座",4000);}
+return;}
+if(m.type==="kicked"&&m.to===S.meId){goHome("你已被房主移出房间。同昵称本局不能再加入，可换个昵称或等下一局。");return;}
+if(m.type==="rejoin"&&m.to===S.meId){S.lastHostAt=Date.now();S.joined=false;sendJoin();return;}
 if(m.type==="state"){S.lastHostAt=Date.now();applyState(m.state);return;}
 if(m.type==="sync"&&m.to===S.meId){
 S.lastHostAt=Date.now();
@@ -656,7 +725,7 @@ function sendSync(toId){
 publish({type:"sync",to:toId,messages:S.messages.slice(-80),state:publicState()});
 }
 function publicState(){
-return {phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,
+return {phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,seq:S.seq,
 players:S.players.map(function(p){return {id:p.id,name:p.name,online:p.online,bot:!!p.bot,
 color:validColor(p.color)||colorForId(p.id,p.name),
 picked:p.picked||0,done:p.done||0,skips:p.skips||0};}),
@@ -666,10 +735,15 @@ spinEndsAt:S.spinEndsAt,endsAt:S.endsAt,duration:S.duration};
 }
 function broadcastState(){
 if(S.mode!=="online"||!S.isHost)return;
-publish({type:"state",state:publicState()},false);
+S.seq++;
+publish({type:"state",state:publicState()},false,0);
 }
 function applyState(st){
 if(!st||typeof st!=="object")return;
+/* 双通道可能乱序到达：旧序号状态直接丢弃，不回滚界面 */
+var seq=Math.round(num(st.seq,0,999999999));
+if(seq&&seq<S.lastSeq)return;
+if(seq)S.lastSeq=seq;
 var inPhase=PHASES.indexOf(st.phase)>=0?st.phase:"lobby";
 if(inPhase!=="finished")S.localLobby=false;
 S.phase=(S.localLobby&&inPhase==="finished")?"lobby":inPhase;
@@ -684,6 +758,17 @@ bot:!!(p&&p.bot),color:validColor(p&&p.color),
 picked:Math.round(num(p&&p.picked,0,999)),done:Math.round(num(p&&p.done,0,999)),
 skips:Math.round(num(p&&p.skips,0,999))};
 }).filter(function(p){return p.id;});
+/* 已入座却不在名单里 = 被房主移出（或同昵称在别处顶号），回首页 */
+if(S.joined&&S.mode==="online"&&!playerById(S.meId)){
+goHome("你已被房主移出房间。同昵称本局不能再加入，可换个昵称或等下一局。");
+return;
+}
+/* 房主那边把我标成离线但我明明在：立刻发心跳+重新入座自愈 */
+var selfP=playerById(S.meId);
+if(selfP&&!selfP.online&&S.mode==="online"&&Date.now()-lastSelfHealAt>3000){
+lastSelfHealAt=Date.now();
+publish({type:"ping"},false,0);sendJoin();
+}
 S.round=Math.round(num(st.round,0,9999));
 S.gameId=Math.round(num(st.gameId,0,999999));
 S.currentId=str(st.currentId,40)||null;
@@ -727,8 +812,9 @@ broadcastState();renderAll();
 }
 function activePlayers(){return S.players.filter(function(p){return p.online||p.bot;});}
 function hostStartGame(){
-S.players=S.players.filter(function(p){return p.online||p.bot;});
-if(S.players.length<2){toast("至少 2 个人才能开始");hostBackToLobby();return;}
+/* 离线玩家保留座位，回来后下一轮就能继续参与；只要求至少 2 人在线 */
+if(activePlayers().length<2){toast("至少 2 个人在线才能开始");hostBackToLobby();return;}
+if(S.phase==="finished"){S.kicked={};S.kickedIds={};}
 S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
 S.players.forEach(function(p){p.picked=0;p.done=0;p.skips=0;});
 S.round=0;S.gameId++;S.used={truth:[],dare:[]};S.lastId=null;S.rotateIdx=-1;
@@ -828,6 +914,7 @@ broadcastState();renderAll();
 }
 function hostBackToLobby(){
 clearBotTimers();
+if(S.phase==="finished"){S.kicked={};S.kickedIds={};}
 S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
 S.phase="lobby";S.currentId=null;S.choice=null;S.card=null;S.penalty=null;S.note="";S.endsAt=0;
 broadcastState();renderAll();
@@ -835,8 +922,63 @@ broadcastState();renderAll();
 function clientBackToLobby(){
 S.localLobby=true;S.phase="lobby";
 $("modal-result").classList.add("hidden");renderResult._key="";
-publish({type:"backLobby"});
+publishAction({type:"backLobby"});
 renderAll();
+}
+
+/* ================= 房主踢人 ================= */
+function showConfirm(title,text,okText,cb){
+$("confirm-title").textContent=title;
+$("confirm-text").textContent=text;
+$("confirm-ok").textContent=okText||"确定";
+confirmCb=cb;
+$("modal-confirm").classList.remove("hidden");
+}
+function askKick(id){
+var p=playerById(id);
+if(!p||!S.isHost||S.mode!=="online")return;
+var text=p.online?
+(p.name+" 还在线，确定把他踢出房间吗？踢出后本局同昵称不能再加入，房间保留，其他人继续玩。"):
+(p.name+" 已离线（超过 40 秒没响应），确定把他踢出吗？房间保留继续玩，后来者输房间号可加入补位；本局同昵称不能再挤回。");
+showConfirm("踢出玩家",text,"确定踢出",function(){hostKickById(id);});
+}
+function hostKickById(id){
+if(!S.isHost||S.mode!=="online")return;
+var idx=-1,p=null;
+S.players.forEach(function(x,i){if(x.id===id){idx=i;p=x;}});
+if(!p||p.id===S.meId||p.bot)return;
+var wasCurrent=S.currentId===id;
+S.kicked[p.name]=1;S.kickedIds[p.id]=1;
+publish({type:"kicked",to:p.id});
+S.players.splice(idx,1);
+if(idx<=S.rotateIdx)S.rotateIdx--;
+if(S.lastId===id)S.lastId=null;
+sysMsg("🚪 房主把 "+p.name+" 移出房间，房间保留，其他人继续；新朋友输房间号可加入补位");
+var inGame=["picking","spinning","choose","card","roundEnd"].indexOf(S.phase)>=0;
+if(inGame&&activePlayers().length<2){
+hostBackToLobby();toast("人不够了，已返回大厅，等朋友入座再开始",4000);return;
+}
+if(wasCurrent&&["spinning","choose","card"].indexOf(S.phase)>=0){
+/* 正轮到他：本轮作废，自动换下一位（轮次不增加） */
+clearBotTimers();
+S.currentId=null;S.choice=null;S.card=null;S.endsAt=0;S.duration=0;
+sysMsg("本轮玩家已离场，自动换下一位 🎡");
+S.round=Math.max(0,S.round-1);
+hostNextRound();return;
+}
+if(wasCurrent)S.currentId=null;
+broadcastState();renderAll();
+}
+function kickBtn(p){
+if(!(S.isHost&&S.mode==="online"&&!p.bot&&p.id!==S.meId))return null;
+var b=document.createElement("button");
+b.className="kickbtn";b.textContent="踢出";
+b.setAttribute("aria-label","踢出 "+p.name);
+b.onclick=function(ev){
+if(ev&&ev.stopPropagation)ev.stopPropagation();
+askKick(p.id);
+};
+return b;
 }
 
 /* ================= 电脑陪玩 ================= */
@@ -881,7 +1023,8 @@ function show(id){
 $(x).classList.toggle("hidden",x!==id);});
 }
 function playerChips(el,pickable){
-var sig=S.players.map(function(p){return p.id+p.name+(p.online?1:0);}).join("|")+"|"+(pickable?1:0);
+var sig=S.players.map(function(p){return p.id+p.name+(p.online?1:0);}).join("|")+"|"+(pickable?1:0)+
+"|"+(S.isHost?1:0)+S.mode;
 if(el._sig===sig)return;el._sig=sig;
 el.innerHTML="";
 S.players.forEach(function(p){
@@ -895,6 +1038,8 @@ esc(initialOf(p.name))+'</span>'+esc(p.name)+
 if(pickable&&(p.online||p.bot)){
 d.onclick=function(){hostPickPlayer(p.id);};
 }
+var kb=kickBtn(p);
+if(kb)d.appendChild(kb);
 el.appendChild(d);
 });
 }
@@ -905,7 +1050,8 @@ show("scr-lobby");
 $("modal-result").classList.add("hidden");
 $("lobby-code").innerHTML="<small>"+(S.mode==="single"?"单机练习":"房间号（发给朋友）")+"</small>"+
 (S.mode==="single"?"你 + 3 个电脑":S.room);
-$("lobby-count").textContent="（"+S.players.length+" 人）";
+var onCount=S.players.filter(function(p){return p.online||p.bot;}).length;
+$("lobby-count").textContent="（"+S.players.length+" 人，"+onCount+" 人在线）";
 playerChips($("lobby-players"),false);
 document.querySelectorAll("#seg-level button").forEach(function(b){
 b.className=b.dataset.v===S.settings.level?"on":"";b.disabled=!S.isHost;});
@@ -913,8 +1059,9 @@ document.querySelectorAll("#seg-pick button").forEach(function(b){
 b.className=b.dataset.v===S.settings.pick?"on":"";b.disabled=!S.isHost;});
 document.querySelectorAll("#seg-time button").forEach(function(b){
 b.className=+b.dataset.v===S.settings.time?"on":"";b.disabled=!S.isHost;});
-$("btn-start").disabled=!S.isHost||S.players.length<2;
-$("btn-start").textContent=S.isHost?(S.players.length<2?"等朋友入座后开始（至少2人）":"开始游戏"):"等房主开始…";
+$("btn-start").disabled=!S.isHost||onCount<2;
+$("btn-start").textContent=S.isHost?(onCount<2?"等朋友入座后开始（至少2人在线）":"开始游戏"):"等房主开始…";
+$("lobby-kick-tip").classList.toggle("hidden",!(S.isHost&&S.mode==="online"&&S.players.length>1));
 $("lobby-tip").textContent=S.mode==="single"?"选好尺度和选人方式，点开始":
 (S.isHost?"把房间号发到群里，朋友输号入座":"已入座，等房主开始游戏");
 $("btn-copy-invite").style.display=S.mode==="single"?"none":"";
@@ -964,7 +1111,8 @@ d.id="seat-"+p.id;
 d.style.left=x+"%";d.style.top=y+"%";
 d.innerHTML=(p.id===S.currentId&&S.phase!=="spinning"?'<span class="crown">👑</span>':"")+
 '<span class="avatar" style="background:'+(validColor(p.color)||colorForId(p.id,p.name))+'">'+
-esc(initialOf(p.name))+'</span><br><span class="nm">'+esc(p.name)+(p.id===S.meId?"（我）":"")+"</span>";
+esc(initialOf(p.name))+'</span><br><span class="nm">'+esc(p.name)+(p.id===S.meId?"（我）":"")+
+(p.online?"":" ·离线")+"</span>";
 seats.appendChild(d);
 });
 }
@@ -1011,7 +1159,8 @@ function renderAction(){
 var box=$("action-card");
 var c=current();
 var sig=[S.phase,S.round,S.gameId,S.currentId,S.choice,S.card?S.card.text:"",
-S.swapUsed?1:0,S.likes,S.penalty||"",S.note,S.isHost?1:0].join("|");
+S.swapUsed?1:0,S.likes,S.penalty||"",S.note,S.isHost?1:0,S.mode,
+c?(c.online?1:0):"-"].join("|");
 if(box._sig===sig)return;
 var prevCardKey=box._cardKey;
 box._sig=sig;
@@ -1060,7 +1209,14 @@ html+='<div class="row"><button class="btn-main" id="btn-next" style="width:auto
 }else if(S.phase==="finished"){
 html='<p class="prompt">🏆 游戏结束，战绩在下面，结算弹窗里也能再来一局</p>';
 }
+if(S.isHost&&S.mode==="online"&&c&&!c.online&&!c.bot&&
+["spinning","choose","card"].indexOf(S.phase)>=0){
+html+='<div class="kickhint">⚠️ '+esc(c.name)+' 好像掉线了（超过 40 秒没响应）。可以等他回来，'+
+'或<button class="kickbtn" id="btn-kick-current">踢出他，自动下一位</button></div>';
+}
 box.innerHTML=html;
+var bkc=$("btn-kick-current");
+if(bkc)bkc.onclick=function(){askKick(S.currentId);};
 bindCheers(box);
 var pickList=$("pick-list");
 if(pickList){pickList._sig="";playerChips(pickList,true);}
@@ -1075,14 +1231,21 @@ var bfin=$("btn-finish");if(bfin)bfin.onclick=doFinish;
 }
 function renderStats(){
 var el=$("stats");
-var sig=S.players.map(function(p){return p.id+(p.picked||0)+"/"+(p.done||0)+"/"+(p.skips||0)+(p.online?1:0);}).join("|");
+var sig=S.players.map(function(p){return p.id+(p.picked||0)+"/"+(p.done||0)+"/"+(p.skips||0)+(p.online?1:0);}).join("|")+
+"|"+(S.isHost?1:0)+S.mode;
 if(el._sig===sig)return;el._sig=sig;
-el.innerHTML=S.players.map(function(p){
-return '<span class="stat"><span class="avatar" style="background:'+
+el.innerHTML="";
+S.players.forEach(function(p){
+var d=document.createElement("span");
+d.className="stat";
+d.innerHTML='<span class="avatar" style="background:'+
 (validColor(p.color)||colorForId(p.id,p.name))+'">'+esc(initialOf(p.name))+"</span>"+
-esc(p.name)+(p.id===S.meId?"（我）":"")+
-" <small>被抽 "+(p.picked||0)+" · 完成 "+(p.done||0)+" · 跳过 "+(p.skips||0)+"</small></span>";
-}).join("");
+esc(p.name)+(p.id===S.meId?"（我）":"")+(p.online?"":"（离线）")+
+" <small>被抽 "+(p.picked||0)+" · 完成 "+(p.done||0)+" · 跳过 "+(p.skips||0)+"</small>";
+var kb=kickBtn(p);
+if(kb)d.appendChild(kb);
+el.appendChild(d);
+});
 }
 function rankRows(){
 var sorted=S.players.slice().sort(function(a,b){
@@ -1111,7 +1274,7 @@ var again=document.createElement("button");
 again.className="btn-main";again.style.width="auto";again.textContent="再来一局";
 again.onclick=function(){
 if(S.isHost)hostStartGame();
-else{publish({type:"againReq"});toast("已请房主再来一局…");}
+else{publishAction({type:"againReq"});toast("已请房主再来一局…");}
 };
 var back=document.createElement("button");
 back.className="btn-ghost";back.textContent="返回大厅";
@@ -1199,24 +1362,24 @@ floatEmoji(emoji);
 }
 function doChoose(choice){
 if(S.isHost){var p=me();if(p)hostChooseType(p,choice);return;}
-publish({type:"chooseType",choice:choice});
+publishAction({type:"chooseType",choice:choice});
 toast("已选好，抽题中…");
 }
 function doDone(){
 if(S.isHost){var p=me();if(p)hostDone(p);return;}
-publish({type:"done"});toast("已提交完成 ✅");
+publishAction({type:"done"});toast("已提交完成 ✅");
 }
 function doSwap(){
 if(S.isHost){var p=me();if(p)hostSwap(p);return;}
-publish({type:"swap"});toast("换题中…");
+publishAction({type:"swap"});toast("换题中…");
 }
 function doSkip(){
 if(S.isHost){var p=me();if(p)hostSkip(p);return;}
-publish({type:"skip"});toast("已跳过，惩罚马上公布…");
+publishAction({type:"skip"});toast("已跳过，惩罚马上公布…");
 }
 function doNext(){
 if(S.isHost){hostNextRound();return;}
-publish({type:"nextReq"});toast("已请房主进入下一轮…");
+publishAction({type:"nextReq"});toast("已请房主进入下一轮…");
 }
 function doFinish(){
 if(S.isHost){hostEndGame();return;}
@@ -1229,6 +1392,9 @@ setInterval(function(){
 if(S.phase==="home")return;
 updateTimer();
 var now=Date.now();
+if(S.mode==="online"&&clients.length&&!anyConnected()&&now-lastConnTryAt>8000){
+lastConnTryAt=now;forceReconnect();
+}
 if(S.isHost){
 if(S.phase==="spinning"&&now>=S.spinEndsAt)hostLand();
 if(S.phase==="card"&&S.endsAt&&now>=S.endsAt){
@@ -1238,17 +1404,25 @@ S.endsAt=0;hostSkip(c);}
 }
 var changed=false;
 S.players.forEach(function(p){
-if(!p.bot&&p.id!==S.meId&&p.online&&now-(p.lastSeen||0)>16000){p.online=false;changed=true;}
+if(!p.bot&&p.id!==S.meId&&p.online&&now-(p.lastSeen||0)>OFFLINE_MS){p.online=false;changed=true;}
 });
 if(changed){broadcastState();renderAll();}
-if(S.mode==="online"&&now-lastStateAt>4000){lastStateAt=now;broadcastState();}
+if(S.mode==="online"&&now-lastStateAt>HEARTBEAT_MS){lastStateAt=now;broadcastState();}
+/* 有在线玩家却 35 秒收不到任何消息 = 通道假死，推倒重连 */
+if(S.mode==="online"&&lastAnyMsgAt&&now-lastAnyMsgAt>35000&&
+S.players.some(function(p){return p.id!==S.meId&&!p.bot&&p.online;})){
+lastAnyMsgAt=now;rebuildClients();
+}
 }else if(S.mode==="online"){
-if(now-lastPingAt>4000){lastPingAt=now;publish({type:"ping"},false);}
+if(now-lastPingAt>HEARTBEAT_MS){lastPingAt=now;publish({type:"ping"},false,0);}
 if(!S.joined&&now-lastJoinAt>2000){lastJoinAt=now;sendJoin();}
-var stale=S.joined&&now-S.lastHostAt>12000;
+var stale=S.joined&&now-S.lastHostAt>20000;
 $("reconnect-banner").classList.toggle("hidden",!stale);
 $("reconnect-banner-lobby").classList.toggle("hidden",!stale);
-if(stale&&now-lastJoinAt>4000){lastJoinAt=now;forceReconnect();publish({type:"syncReq"});}
+if(stale&&now-lastSyncReqAt>5000){
+lastSyncReqAt=now;forceReconnect();publish({type:"syncReq"});
+}
+if(S.joined&&now-S.lastHostAt>32000)rebuildClients();
 Object.keys(S.pendingChats).forEach(function(id){
 var pc=S.pendingChats[id];
 if(now-pc.at>3500){pc.at=now;publish({type:"chat",text:pc.text,msgId:id});}
@@ -1270,7 +1444,9 @@ clients=[];outQueue=[];seenIds={};clearBotTimers();
 if(spinTimer){clearTimeout(spinTimer);spinTimer=null;}
 S=newState();S.meId=keepId;S.meName=keepName;
 S.mode=mode;S.room=room;S.isHost=isHost;S.phase="lobby";
+lastAnyMsgAt=Date.now();lastRebuildAt=0;lastSelfHealAt=0;lastSyncReqAt=0;
 $("modal-result").classList.add("hidden");
+$("modal-confirm").classList.add("hidden");confirmCb=null;
 $("seats")._sig="";$("action-card")._sig="";$("stats")._sig="";
 $("lobby-players")._sig="";renderResult._key="";
 renderMessages(true);
@@ -1316,17 +1492,33 @@ document.querySelectorAll("#seg-time button").forEach(function(b){
 b.onclick=function(){if(!S.isHost)return;S.settings.time=+b.dataset.v;broadcastState();renderAll();};
 });
 $("btn-start").onclick=function(){if(S.isHost)hostStartGame();};
-function leaveRoom(){
-if(S.mode==="online"&&!S.isHost)publish({type:"leave"});
+function goHome(msg){
 clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
-clients=[];clearBotTimers();
+clients=[];outQueue=[];seenIds={};clearBotTimers();
 if(spinTimer){clearTimeout(spinTimer);spinTimer=null;}
 var keepName=S.meName;
 S=newState();S.meName=keepName;
 $("modal-result").classList.add("hidden");
+$("modal-confirm").classList.add("hidden");confirmCb=null;
+$("reconnect-banner").classList.add("hidden");
+$("reconnect-banner-lobby").classList.add("hidden");
 $("seats")._sig="";$("action-card")._sig="";$("stats")._sig="";$("lobby-players")._sig="";
+renderResult._key="";
 show("scr-home");
+if(msg)toast(msg,4500);
 }
+function leaveRoom(){
+if(S.mode==="online"&&!S.isHost)publish({type:"leave"});
+goHome();
+}
+$("confirm-cancel").onclick=function(){
+$("modal-confirm").classList.add("hidden");confirmCb=null;
+};
+$("confirm-ok").onclick=function(){
+$("modal-confirm").classList.add("hidden");
+var cb=confirmCb;confirmCb=null;
+if(cb)cb();
+};
 $("btn-leave-lobby").onclick=leaveRoom;
 $("btn-quit-game").onclick=leaveRoom;
 $("btn-end-game").onclick=doFinish;
