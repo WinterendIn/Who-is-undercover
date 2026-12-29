@@ -17,11 +17,33 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--gold:#ffc93c;--green:#57b93c;--dark:#173d12;--panel:#24471c;--line:#4a7c3a;--txt:#f4ffe9;--dim:#c4e3b2;--red:#ff5a5f}
 html,body{margin:0;padding:0;background:#0d2609;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overscroll-behavior:none}
-#rotateHint{display:none;background:#7a4d00;color:#ffe9b0;text-align:center;font-size:14px;padding:8px 10px;line-height:1.5}
-@media (orientation:portrait){#rotateHint{display:block}}
+#rotateHint{display:none!important}
 #stageWrap{display:flex;align-items:center;justify-content:center;min-height:100dvh;background:radial-gradient(900px 540px at 50% -120px,#2c5c1e,#0d2609 65%)}
 #stage{position:relative;width:min(100vw,160dvh);aspect-ratio:16/10;max-height:100dvh;overflow:hidden;background:#79b84a;touch-action:none;user-select:none;-webkit-user-select:none}
-@media (orientation:portrait){#stage{width:100vw}}
+/* 竖屏强制横屏：舞台旋转 90 度铺满屏幕，手机横过来即可正着玩，不依赖系统旋转 */
+@media (orientation:portrait){
+#stageWrap{position:fixed;inset:0;min-height:0;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:min(100dvh,160vw);max-height:none;transform:translate(-50%,-50%) rotate(90deg)}
+#dragGhost{transform:rotate(90deg)}
+#sunBox .sunIcon{font-size:clamp(14px,2.6vh,26px)}
+#sunNum{font-size:clamp(15px,2.8vh,28px)}
+.card .cname{font-size:clamp(9px,1.55vh,15px)}
+.card .ccost{font-size:clamp(9px,1.5vh,15px)}
+.sideBtn{min-width:clamp(40px,6.5vh,64px);font-size:clamp(11px,1.8vh,17px)}
+#levelInfo{font-size:clamp(11px,1.7vh,16px)}
+#progressWrap{width:clamp(90px,16vh,170px)}
+h1.title{font-size:clamp(30px,6.4vh,64px)}
+#scrLevels h1.title{font-size:clamp(26px,5vh,44px)!important}
+.subtitle{font-size:clamp(12px,2vh,17px)}
+.menuBtn{padding:clamp(10px,2.2vw,16px);font-size:clamp(17px,3vh,24px)}
+.menuBtn.ghost{font-size:clamp(14px,2.4vh,19px);padding:clamp(8px,1.6vw,12px)}
+.levelBtn{font-size:clamp(15px,2.6vh,21px)}
+.foot{font-size:clamp(11px,1.8vh,14px)}
+.modal h2{font-size:clamp(19px,3.4vh,27px)}
+#toast{max-width:90vh}
+#banner{font-size:clamp(26px,5.6vh,54px)}
+.resultBig{font-size:clamp(30px,6vh,52px)}
+}
 #game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 /* 顶部种子栏 */
 #topbar{position:absolute;top:0;left:0;right:0;height:14.5%;display:flex;align-items:stretch;gap:.6%;padding:.7% .8%;background:linear-gradient(180deg,rgba(38,66,26,.96),rgba(38,66,26,.88));border-bottom:2px solid #1c3a14;z-index:5}
@@ -117,6 +139,7 @@ select,input[type=text],textarea{width:100%;min-height:46px;border-radius:12px;b
     <button class="menuBtn ghost" id="btnSettings" style="flex:1">⚙️ 设置</button>
     <button class="menuBtn ghost" id="btnFeedback" style="flex:1">💬 反馈</button>
   </div>
+  <button class="menuBtn ghost" id="btnLandscape">📱 横屏全屏</button>
   <div class="foot">创作者：winter · 本游戏版权归 winter 唯一所有<br>winter 制作 · 粉丝同人作品，非官方 · 全部画面与音效均为原创绘制/合成</div>
 </div>
 
@@ -339,15 +362,44 @@ var SFX={
 var W=1000,H=625,ROWS=5,COLS=9;
 var X0=142,Y0=112,CW=88,CH=97; /* 草坪左上角与格子尺寸，右缘 934 */
 var canvas=$("game"),ctx=canvas.getContext("2d");
-function fitCanvas(){
-  var r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2.5);
-  canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+function isPortraitRotated(){
+  return !!(window.matchMedia&&window.matchMedia("(orientation: portrait)").matches);
 }
-window.addEventListener("resize",fitCanvas);
+function fitCanvas(){
+  /* 用布局尺寸 clientWidth/Height，不受竖屏 rotate(90deg) 变换影响 */
+  var w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h){var r=canvas.getBoundingClientRect();w=isPortraitRotated()?r.height:r.width;h=isPortraitRotated()?r.width:r.height;}
+  var dpr=Math.min(window.devicePixelRatio||1,2.5);
+  canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+}
+function refitSoon(){fitCanvas();setTimeout(fitCanvas,60);setTimeout(fitCanvas,320);}
+window.addEventListener("resize",refitSoon);
+window.addEventListener("orientationchange",refitSoon);
+document.addEventListener("fullscreenchange",refitSoon);
+if(window.visualViewport)window.visualViewport.addEventListener("resize",refitSoon);
 function cellCenter(row,col){return{x:X0+col*CW+CW/2,y:Y0+row*CH+CH/2};}
 function toLogical(e){
   var r=canvas.getBoundingClientRect();
+  if(isPortraitRotated()){
+    /* 舞台顺时针旋转 90 度：逻辑左上对应视觉右上，按逆变换换算 */
+    var cx=r.left+r.width/2,cy=r.top+r.height/2;
+    return{x:(0.5+(e.clientY-cy)/r.height)*W,y:(0.5-(e.clientX-cx)/r.width)*H};
+  }
   return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H};
+}
+function goLandscapeFullscreen(){
+  function fallback(){toast("已自动横屏显示，把手机横过来即可",3200);refitSoon();}
+  try{
+    var el=document.documentElement;
+    var p=el.requestFullscreen?el.requestFullscreen():(el.webkitRequestFullscreen?el.webkitRequestFullscreen():null);
+    if(!p||!p.then){fallback();return;}
+    p.then(function(){
+      if(screen.orientation&&screen.orientation.lock)return screen.orientation.lock("landscape");
+      throw new Error("no orientation lock");
+    }).then(function(){
+      toast("已横屏全屏，开始游戏吧！");refitSoon();
+    }).catch(fallback);
+  }catch(err){fallback();}
 }
 function cellAt(p){
   var col=Math.floor((p.x-X0)/CW),row=Math.floor((p.y-Y0)/CH);
@@ -1274,6 +1326,7 @@ function saveSettings(){saveJSON("pvzHybridSettings",settings);syncSettingsUI();
 $("btnAdventure").addEventListener("click",function(){audio();buildLevels();
   $("scrHome").classList.add("hidden");$("scrLevels").classList.remove("hidden");});
 $("btnLevelsBack").addEventListener("click",goHome);
+$("btnLandscape").addEventListener("click",function(){audio();goLandscapeFullscreen();});
 $("btnSurvival").addEventListener("click",function(){audio();startGame("survival",0);});
 $("btnAlmanac").addEventListener("click",function(){buildAlmanac();$("modalAlmanac").classList.remove("hidden");});
 $("btnAlmClose").addEventListener("click",function(){$("modalAlmanac").classList.add("hidden");});
