@@ -112,14 +112,17 @@ select,input[type=text],textarea{width:100%;min-height:46px;border-radius:12px;b
 .resultBig.lose{color:#ff8a8e;text-shadow:0 3px 0 #6e1418}
 
 /* ===== 第二阶段视觉升级 ===== */
-#stage{background:#79b84a;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+#stage{background:#79b84a;box-shadow:0 24px 70px rgba(0,0,0,.55);container-type:size}
 #topbar{height:19.5%;gap:.55%;padding:.55% .7%;background:linear-gradient(180deg,#4a3520,#3a2a18 55%,#2e2113);border-bottom:3px solid #1d1409;box-shadow:0 6px 16px rgba(0,0,0,.35)}
 #sunBox{flex:0 0 8.6%;background:radial-gradient(circle at 50% 32%,#fff6cf,#f7df8e 70%,#eec95e);border:2px solid #a97c22;border-radius:12px;box-shadow:inset 0 -4px 0 rgba(150,100,0,.25),0 3px 8px rgba(0,0,0,.3)}
-#cards{flex:1;display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;gap:4px;min-width:0}
-.card{max-width:none;background:linear-gradient(180deg,#fff8dc,#f6e3a1 72%,#ecd188);border:2px solid #a97c22;border-radius:9px;box-shadow:0 3px 0 #7a5a14,0 5px 10px rgba(0,0,0,.28);transition:transform .08s,box-shadow .08s}
-.card canvas{height:60%}
-.card .cname{font-size:clamp(8px,1.28vw,13px);letter-spacing:.5px}
-.card .ccost{font-size:clamp(8px,1.22vw,13px)}
+/* 种子卡固定比例：永远 7 列 x 2 行的固定尺寸，卡少时左对齐+空槽，不随数量拉伸 */
+#cards{flex:0 1 auto;display:grid;grid-template-columns:repeat(7,auto);grid-template-rows:repeat(2,1fr);gap:4px;min-width:0;justify-content:start}
+.card{height:100%;aspect-ratio:8/5;max-width:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;background:linear-gradient(180deg,#fff8dc,#f6e3a1 72%,#ecd188);border:2px solid #a97c22;border-radius:9px;box-shadow:0 3px 0 #7a5a14,0 5px 10px rgba(0,0,0,.28);transition:transform .08s,box-shadow .08s}
+.card canvas{height:48%;width:auto;aspect-ratio:120/86;max-width:96%;flex:none}
+.cardSlot{height:100%;aspect-ratio:8/5;border-radius:9px;border:2px dashed rgba(255,233,168,.22);background:rgba(0,0,0,.20);box-shadow:inset 0 2px 8px rgba(0,0,0,.35)}
+#cardHint{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#e8d9ae;font-weight:700;font-size:clamp(10px,1.45vw,15px);font-size:2.3cqh;line-height:1.45;padding:2px 8px;border:2px dashed rgba(255,233,168,.25);border-radius:12px;background:rgba(0,0,0,.18)}
+.card .cname{font-size:clamp(8px,1.28vw,13px);font-size:1.9cqh;letter-spacing:.5px;line-height:1.05}
+.card .ccost{font-size:clamp(8px,1.22vw,13px);font-size:1.85cqh;line-height:1.05}
 .card.sel{outline:3px solid #ffd94d;transform:translateY(-3px) scale(1.04);box-shadow:0 0 18px #ffd94d,0 6px 0 #7a5a14;z-index:2}
 .card.cant{filter:grayscale(.9) brightness(.68)}
 .card .cdMask{background:repeating-linear-gradient(45deg,rgba(25,25,25,.66) 0 8px,rgba(45,45,45,.66) 8px 16px)}
@@ -146,8 +149,9 @@ h1.title{color:#d6f77e;text-shadow:0 2px 0 #4a7c1e,0 5px 0 #2c5c1e,0 10px 28px r
 .resultBig{text-shadow:0 3px 0 #2c5c1e,0 10px 30px rgba(0,0,0,.6)}
 #toast{border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
 @media (orientation:portrait){
-.card .cname{font-size:clamp(8px,1.28vh,13px)}
-.card .ccost{font-size:clamp(8px,1.22vh,13px)}
+.card .cname{font-size:clamp(8px,1.28vh,13px);font-size:1.9cqh}
+.card .ccost{font-size:clamp(8px,1.22vh,13px);font-size:1.85cqh}
+#cardHint{font-size:clamp(10px,1.45vh,15px);font-size:2.3cqh}
 #levelInfo{top:20.3%}
 }
 </style>
@@ -159,6 +163,7 @@ h1.title{color:#d6f77e;text-shadow:0 2px 0 #4a7c1e,0 5px 0 #2c5c1e,0 10px 28px r
 <div id="topbar" class="hidden">
   <div id="sunBox"><div class="sunIcon">☀</div><div id="sunNum">150</div></div>
   <div id="cards"></div>
+  <div id="cardHint">🌱 杂交小提示：把卡种到已有植物上，就能杂交出新植物！</div>
   <div id="sideBtns">
     <button class="sideBtn" id="btnShovel" title="铲子：铲掉一株植物">铲子</button>
     <button class="sideBtn" id="btnSpeed">1x</button>
@@ -1559,7 +1564,7 @@ function render(){
 var cardEls={};
 function buildCards(){
   var box=$("cards");box.innerHTML="";cardEls={};
-  box.style.gridTemplateColumns="repeat("+Math.min(7,G.available.length)+",1fr)";
+  /* 固定 7x2 槽位：卡片尺寸不随解锁数量变化，未解锁位置显示空槽 */
   G.available.forEach(function(id){
     var d=PLANTS[id],btn=document.createElement("button");
     btn.className="card";btn.dataset.id=id;
@@ -1570,6 +1575,10 @@ function buildCards(){
     btn.addEventListener("pointerdown",function(e){onCardDown(e,id,btn);});
     box.appendChild(btn);cardEls[id]=btn;
   });
+  for(var slot=G.available.length;slot<14;slot++){
+    var empty=document.createElement("div");empty.className="cardSlot";
+    box.appendChild(empty);
+  }
   updateTopUI();
 }
 function updateTopUI(){
