@@ -1,0 +1,1365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>植物大战僵尸 · 杂交版</title>
+<meta name="description" content="手机和平板都能玩的植物大战僵尸杂交版：把植物种到另一株植物上触发杂交，24种杂交植物、10关冒险、生存模式。不用下载登录注册，点开就能玩。">
+<meta property="og:title" content="植物大战僵尸 · 杂交版">
+<meta property="og:description" content="植物可以杂交啦！豌豆向日葵、寒冰双发、火炬坚果……手机平板点开就能玩，不用下载登录注册。">
+<meta property="og:image" content="https://winterendin.github.io/winterdz/pvz-hybrid/cover.jpg">
+<meta property="og:url" content="https://winterendin.github.io/winterdz/pvz-hybrid/">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:,">
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--gold:#ffc93c;--green:#57b93c;--dark:#173d12;--panel:#24471c;--line:#4a7c3a;--txt:#f4ffe9;--dim:#c4e3b2;--red:#ff5a5f}
+html,body{margin:0;padding:0;background:#0d2609;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overscroll-behavior:none}
+#rotateHint{display:none;background:#7a4d00;color:#ffe9b0;text-align:center;font-size:14px;padding:8px 10px;line-height:1.5}
+@media (orientation:portrait){#rotateHint{display:block}}
+#stageWrap{display:flex;align-items:center;justify-content:center;min-height:100dvh;background:radial-gradient(900px 540px at 50% -120px,#2c5c1e,#0d2609 65%)}
+#stage{position:relative;width:min(100vw,160dvh);aspect-ratio:16/10;max-height:100dvh;overflow:hidden;background:#79b84a;touch-action:none;user-select:none;-webkit-user-select:none}
+@media (orientation:portrait){#stage{width:100vw}}
+#game{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+/* 顶部种子栏 */
+#topbar{position:absolute;top:0;left:0;right:0;height:14.5%;display:flex;align-items:stretch;gap:.6%;padding:.7% .8%;background:linear-gradient(180deg,rgba(38,66,26,.96),rgba(38,66,26,.88));border-bottom:2px solid #1c3a14;z-index:5}
+#sunBox{flex:0 0 9.5%;background:#f7e7b0;border:2px solid #b98a2e;border-radius:10px;color:#6b4a00;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:800}
+#sunBox .sunIcon{font-size:clamp(14px,2.6vw,26px);line-height:1;color:#f5a400;text-shadow:0 0 6px #ffd94d}
+#sunNum{font-size:clamp(15px,2.8vw,28px);line-height:1.1}
+#cards{flex:1;display:flex;gap:.7%;min-width:0}
+.card{position:relative;flex:1;max-width:12.5%;background:linear-gradient(180deg,#fdf6d8,#f3e2a0);border:2px solid #b98a2e;border-radius:10px;overflow:hidden;cursor:pointer;padding:0;color:#4a3200}
+.card canvas{width:100%;height:66%;display:block;pointer-events:none}
+.card .cname{font-size:clamp(9px,1.55vw,15px);font-weight:800;text-align:center;line-height:1.15;white-space:nowrap;pointer-events:none}
+.card .ccost{font-size:clamp(9px,1.5vw,15px);font-weight:800;text-align:center;color:#8a5d00;line-height:1.15;pointer-events:none}
+.card .cdMask{position:absolute;left:0;right:0;top:0;background:rgba(30,30,30,.62);height:0;pointer-events:none}
+.card.sel{outline:3px solid var(--gold);outline-offset:-1px;box-shadow:0 0 14px var(--gold)}
+.card.cant{filter:grayscale(.85) brightness(.75)}
+.card:active{transform:scale(.96)}
+#sideBtns{flex:0 0 auto;display:flex;flex-direction:column;gap:6%}
+.sideBtn{flex:1;min-width:clamp(40px,6.5vw,64px);border:2px solid #b98a2e;background:linear-gradient(180deg,#fdf6d8,#f3e2a0);color:#4a3200;border-radius:10px;font-weight:800;font-size:clamp(11px,1.8vw,17px);cursor:pointer;padding:2px 6px}
+.sideBtn.sel{outline:3px solid var(--gold);background:var(--gold)}
+.sideBtn:active{transform:scale(.95)}
+#levelInfo{position:absolute;top:15.2%;right:1%;z-index:4;background:rgba(23,61,18,.78);border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:clamp(11px,1.7vw,16px);font-weight:700;text-align:right;pointer-events:none}
+#progressWrap{width:clamp(90px,16vw,170px);height:8px;background:rgba(0,0,0,.45);border-radius:5px;margin-top:3px;overflow:hidden}
+#progressBar{height:100%;width:0;background:linear-gradient(90deg,#8be04e,#ffc93c);border-radius:5px;transition:width .3s}
+#dragGhost{position:fixed;z-index:60;width:72px;height:72px;pointer-events:none;display:none;filter:drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+/* 覆盖屏 / 弹窗 */
+.screen{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(20,52,16,.88),rgba(13,38,9,.94));padding:3%;overflow-y:auto}
+.hidden{display:none!important}
+h1.title{margin:0;font-size:clamp(30px,6.4vw,64px);letter-spacing:2px;color:#c8f169;text-shadow:0 3px 0 #2c5c1e,0 6px 22px rgba(0,0,0,.6);text-align:center;line-height:1.15}
+h1.title .hy{color:var(--gold)}
+.subtitle{color:var(--dim);font-size:clamp(12px,2vw,17px);margin:8px 0 2%;text-align:center;line-height:1.6}
+.menuBtn{display:block;width:min(72%,420px);margin:6px auto;padding:clamp(10px,2.2vh,16px);font-size:clamp(17px,3vw,24px);font-weight:900;border-radius:14px;border:2px solid #2c5c1e;cursor:pointer;color:#173d12;background:linear-gradient(180deg,#b8ec7d,#6fbf3f);box-shadow:0 4px 0 #2c5c1e}
+.menuBtn:active{transform:translateY(3px);box-shadow:0 1px 0 #2c5c1e}
+.menuBtn.gold{background:linear-gradient(180deg,#ffe27a,#ffb52e);border-color:#8a5d00;box-shadow:0 4px 0 #8a5d00;color:#5c3d00}
+.menuBtn.ghost{background:rgba(255,255,255,.08);color:var(--txt);border-color:var(--line);box-shadow:none;font-size:clamp(14px,2.4vw,19px);padding:clamp(8px,1.6vh,12px)}
+.levelGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;width:min(92%,560px);margin:10px auto}
+.levelBtn{padding:14px 4px;font-size:clamp(15px,2.6vw,21px);font-weight:900;border-radius:12px;border:2px solid #2c5c1e;background:linear-gradient(180deg,#b8ec7d,#6fbf3f);color:#173d12;cursor:pointer}
+.levelBtn small{display:block;font-size:11px;font-weight:700;opacity:.85;margin-top:2px}
+.levelBtn.locked{background:#3a4a36;color:#93a88c;border-color:#2a3826;cursor:not-allowed}
+.levelBtn.cleared{background:linear-gradient(180deg,#ffe27a,#ffb52e);border-color:#8a5d00;color:#5c3d00}
+.foot{margin-top:2%;color:var(--dim);font-size:clamp(11px,1.8vw,14px);text-align:center;line-height:1.7}
+.modal{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;background:rgba(8,24,5,.72);padding:3%}
+.modal .box{background:linear-gradient(180deg,#2e5524,#1e4217);border:2px solid var(--line);border-radius:18px;padding:18px;width:min(94%,640px);max-height:94%;overflow-y:auto;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.modal h2{margin:0 0 8px;font-size:clamp(19px,3.4vw,27px);color:#c8f169;text-align:center}
+.modal .sub{color:var(--dim);font-size:14px;line-height:1.65}
+.tabs{display:flex;gap:8px;margin:10px 0}
+.tabs button{flex:1;padding:10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--dim);font-weight:800;font-size:15px;cursor:pointer}
+.tabs button.on{background:var(--gold);color:#4a3200;border-color:var(--gold)}
+.almGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.almCard{background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:12px;padding:8px;text-align:center}
+.almCard canvas{width:76px;height:76px}
+.almCard .an{font-weight:900;font-size:15px;color:#ffe9a8}
+.almCard .ad{font-size:12px;color:var(--dim);line-height:1.55;margin-top:3px;text-align:left}
+.almCard .recipe{font-size:12px;color:#9be15d;font-weight:700;margin-top:2px}
+.setRow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 2px;border-bottom:1px solid rgba(255,255,255,.12);font-size:16px;font-weight:700}
+.switch{width:62px;height:34px;border-radius:17px;border:2px solid var(--line);background:rgba(0,0,0,.35);position:relative;cursor:pointer;flex:none;padding:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:26px;height:26px;border-radius:50%;background:#cfe8bd;transition:left .18s}
+.switch.on{background:var(--green)}
+.switch.on::after{left:30px;background:#fff}
+.seg{display:flex;gap:8px}
+.seg button{padding:8px 18px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--dim);font-weight:800;cursor:pointer}
+.seg button.on{background:var(--gold);color:#4a3200}
+label.lab{display:block;font-size:13px;color:var(--dim);margin:12px 0 6px}
+select,input[type=text],textarea{width:100%;min-height:46px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--txt);font-size:16px;padding:10px 12px;outline:none;font-family:inherit}
+#toast{position:fixed;left:50%;bottom:8%;transform:translateX(-50%);z-index:80;background:rgba(10,30,6,.94);border:1px solid var(--gold);color:#ffe9a8;padding:10px 18px;border-radius:12px;font-size:15px;font-weight:700;max-width:90vw;text-align:center;pointer-events:none}
+#banner{position:absolute;left:0;right:0;top:38%;z-index:15;text-align:center;font-size:clamp(26px,5.6vw,54px);font-weight:900;color:#ffdf6b;text-shadow:0 3px 0 #8a2b00,0 6px 26px rgba(0,0,0,.7);pointer-events:none;opacity:0;transition:opacity .25s;letter-spacing:2px}
+.resultBig{font-size:clamp(30px,6vw,52px);font-weight:900;text-align:center;color:#c8f169;text-shadow:0 3px 0 #2c5c1e}
+.resultBig.lose{color:#ff8a8e;text-shadow:0 3px 0 #6e1418}
+</style>
+</head>
+<body>
+<div id="rotateHint">📱 竖屏也能玩，但横屏画面更大、更好操作，建议把手机横过来玩哦</div>
+<div id="stageWrap"><div id="stage">
+<canvas id="game"></canvas>
+<div id="topbar" class="hidden">
+  <div id="sunBox"><div class="sunIcon">☀</div><div id="sunNum">150</div></div>
+  <div id="cards"></div>
+  <div id="sideBtns">
+    <button class="sideBtn" id="btnShovel" title="铲子：铲掉一株植物">铲子</button>
+    <button class="sideBtn" id="btnSpeed">1x</button>
+    <button class="sideBtn" id="btnPause">暂停</button>
+  </div>
+</div>
+<div id="levelInfo" class="hidden"><span id="levelName">1-1</span><div id="progressWrap"><div id="progressBar"></div></div></div>
+<div id="banner"></div>
+
+<!-- 主页 -->
+<div class="screen" id="scrHome">
+  <h1 class="title">植物大战僵尸<br><span class="hy">杂 交 版</span></h1>
+  <div class="subtitle">把一张植物卡种到已有植物上，就能杂交出新植物！<br>豌豆向日葵 · 寒冰双发 · 火炬坚果 · 阳光土豆雷……共 24 种杂交植物等你解锁</div>
+  <button class="menuBtn gold" id="btnAdventure">🌱 冒险模式</button>
+  <button class="menuBtn" id="btnSurvival">♾️ 生存模式（无尽）</button>
+  <div style="display:flex;gap:10px;width:min(72%,420px)">
+    <button class="menuBtn ghost" id="btnAlmanac" style="flex:1">📖 图鉴</button>
+    <button class="menuBtn ghost" id="btnSettings" style="flex:1">⚙️ 设置</button>
+    <button class="menuBtn ghost" id="btnFeedback" style="flex:1">💬 反馈</button>
+  </div>
+  <div class="foot">创作者：winter · 本游戏版权归 winter 唯一所有<br>winter 制作 · 粉丝同人作品，非官方 · 全部画面与音效均为原创绘制/合成</div>
+</div>
+
+<!-- 选关 -->
+<div class="screen hidden" id="scrLevels">
+  <h1 class="title" style="font-size:clamp(26px,5vw,44px)">冒险模式</h1>
+  <div class="subtitle" id="levelHint">通关解锁下一关和新植物。杂交小窍门：先种一株植物，再把另一张卡种到它身上！</div>
+  <div class="levelGrid" id="levelGrid"></div>
+  <button class="menuBtn ghost" id="btnLevelsBack">← 返回主页</button>
+</div>
+
+<!-- 图鉴 -->
+<div class="modal hidden" id="modalAlmanac"><div class="box" style="width:min(96%,820px)">
+  <h2>📖 图鉴</h2>
+  <div class="tabs">
+    <button data-tab="plants" class="on">基础植物</button>
+    <button data-tab="hybrids">杂交配方</button>
+    <button data-tab="zombies">僵尸</button>
+  </div>
+  <p class="sub" id="almHint"></p>
+  <div class="almGrid" id="almGrid"></div>
+  <button class="menuBtn ghost" id="btnAlmClose" style="width:100%;margin-top:14px">关闭</button>
+</div></div>
+
+<!-- 设置 -->
+<div class="modal hidden" id="modalSettings"><div class="box">
+  <h2>⚙️ 设置</h2>
+  <div class="setRow"><span>音效</span><button class="switch" id="setSound" aria-label="音效开关"></button></div>
+  <div class="setRow"><span>自动收集阳光</span><button class="switch" id="setAutoSun" aria-label="自动收集阳光开关"></button></div>
+  <div class="setRow"><span>游戏速度</span><div class="seg"><button id="setSpeed1">1x</button><button id="setSpeed2">2x</button></div></div>
+  <p class="sub" style="margin-top:12px">玩法：点卡牌再点草坪种植，也可以把卡牌拖到格子上。把卡种到已有植物上触发杂交（消耗所种卡的阳光，杂交植物不能再次杂交）。点阳光收集，铲子可以铲掉植物。僵尸进屋前每行有一辆小推车保命。</p>
+  <button class="menuBtn ghost" id="btnSetClose" style="width:100%;margin-top:10px">关闭</button>
+</div></div>
+
+<!-- 暂停 -->
+<div class="modal hidden" id="modalPause"><div class="box">
+  <h2>⏸️ 已暂停</h2>
+  <button class="menuBtn gold" id="btnResume" style="width:100%">继续游戏</button>
+  <button class="menuBtn" id="btnRestart" style="width:100%">重新开始本关</button>
+  <button class="menuBtn ghost" id="btnPauseSettings" style="width:100%">设置</button>
+  <button class="menuBtn ghost" id="btnQuitHome" style="width:100%">回主页</button>
+</div></div>
+
+<!-- 结算 -->
+<div class="modal hidden" id="modalResult"><div class="box">
+  <div class="resultBig" id="resultTitle">胜利！</div>
+  <p class="sub" id="resultDetail" style="text-align:center"></p>
+  <button class="menuBtn gold" id="btnNext" style="width:100%">下一关 →</button>
+  <button class="menuBtn" id="btnReplay" style="width:100%">再玩一次</button>
+  <button class="menuBtn ghost" id="btnResultHome" style="width:100%">回主页</button>
+</div></div>
+
+<!-- 反馈 -->
+<div class="modal hidden" id="modalFeedback"><div class="box">
+  <h2>意见反馈</h2>
+  <p class="sub">修改建议、新功能想法、遇到的问题，都可以告诉 winter。</p>
+  <label class="lab" for="fbType">类型</label>
+  <select id="fbType"><option>修改建议</option><option>新功能</option><option>问题反馈</option></select>
+  <label class="lab" for="fbName">你的昵称（可空）</label>
+  <input type="text" id="fbName" maxlength="10" placeholder="昵称">
+  <label class="lab" for="fbText">内容</label>
+  <textarea id="fbText" rows="4" maxlength="500" placeholder="写下你的想法…"></textarea>
+  <button class="menuBtn gold" id="fbSend" style="width:100%;margin-top:14px">提交反馈</button>
+  <div style="display:flex;gap:10px">
+    <button class="menuBtn ghost" id="fbCopy" style="flex:1">复制反馈（发群里）</button>
+    <button class="menuBtn ghost" id="fbClose" style="flex:1">关闭</button>
+  </div>
+</div></div>
+
+<div id="toast" class="hidden"></div>
+</div></div>
+<canvas id="dragGhost" width="144" height="144"></canvas>
+<script>
+"use strict";
+/* ============ 植物大战僵尸 · 杂交版（winter 原创重绘/重写引擎） ============ */
+var $=function(id){return document.getElementById(id);};
+var clamp=function(v,a,b){return v<a?a:(v>b?b:v);};
+var rand=function(a,b){return a+Math.random()*(b-a);};
+var randi=function(a,b){return Math.floor(rand(a,b+1));};
+var choice=function(arr){return arr[Math.floor(Math.random()*arr.length)];};
+
+/* ---------- 数据：基础植物 ---------- */
+/* body: sun/shooter/wall/mine/cherry/chomper；其余为能力字段 */
+var BASE_ORDER=["sunflower","peashooter","snowpea","repeater","wallnut","potatomine","cherrybomb","chomper"];
+var PLANTS={
+sunflower:{name:"向日葵",cost:50,cd:5,hp:300,body:"sun",petals:1,color:"#ffd94d",sunInt:11,sunVal:25,desc:"每11秒产出25阳光，是经济的源头。"},
+peashooter:{name:"豌豆射手",cost:100,cd:5,hp:300,body:"shooter",color:"#57b93c",barrels:1,dmg:20,rate:1.4,desc:"发射豌豆攻击本行僵尸。"},
+snowpea:{name:"寒冰射手",cost:175,cd:5,hp:300,body:"shooter",ice:1,color:"#7fd4f2",barrels:1,dmg:20,rate:1.4,slow:0.5,slowDur:4,desc:"冰豌豆让僵尸减速50%。"},
+repeater:{name:"双发射手",cost:200,cd:5,hp:300,body:"shooter",color:"#3f9e2c",barrels:2,dmg:20,rate:1.4,desc:"一次连发两颗豌豆。"},
+wallnut:{name:"坚果墙",cost:50,cd:18,hp:2000,body:"wall",color:"#d9a05b",desc:"血量超高，挡在前面保护后排。"},
+potatomine:{name:"土豆雷",cost:25,cd:18,hp:300,body:"mine",color:"#c98d4e",mine:1,armTime:12,mineDmg:1800,desc:"12秒后武装，僵尸踩上就爆炸。"},
+cherrybomb:{name:"樱桃炸弹",cost:150,cd:32,hp:9999,body:"cherry",color:"#e63946",instant:1,boomDmg:1800,desc:"立刻炸掉3×3范围内的僵尸。"},
+chomper:{name:"大嘴花",cost:150,cd:7,hp:300,body:"chomper",color:"#9b5de5",eat:1,chewTime:24,desc:"一口吞掉面前的僵尸，咀嚼时很脆弱。"},
+/* ---------- 数据：杂交植物 ---------- */
+twinflower:{name:"双子向日葵",hp:350,body:"sun",petals:1,twin:1,color:"#ffd94d",sunInt:11,sunVal:50,desc:"双头向日葵，每次产50阳光。"},
+sunpea:{name:"豌豆向日葵",hp:400,body:"shooter",petals:1,color:"#a8d94d",barrels:1,dmg:20,rate:1.4,sunInt:13,sunVal:25,desc:"一边产阳光一边射豌豆，杂交界的劳模。"},
+sunsnow:{name:"寒冰向日葵",hp:400,body:"shooter",petals:1,ice:1,color:"#bfe8a8",barrels:1,dmg:20,rate:1.6,slow:0.5,slowDur:4,sunInt:13,sunVal:25,desc:"产阳光的同时发射冰豌豆减速。"},
+sunrepeater:{name:"双发向日葵",hp:450,body:"shooter",petals:1,color:"#8fd94d",barrels:2,dmg:20,rate:1.4,sunInt:14,sunVal:25,desc:"连发两颗豌豆，还能产阳光。"},
+sunnut:{name:"阳光坚果",hp:2200,body:"wall",petals:1,color:"#e8b96b",sunInt:15,sunVal:25,desc:"超硬的坚果墙，顺便产阳光。"},
+sunmine:{name:"阳光土豆雷",hp:350,body:"mine",petals:1,color:"#d9b05b",mine:1,armTime:10,mineDmg:1800,sunInt:12,sunVal:25,desc:"埋在土里产阳光，僵尸踩上照样炸。"},
+sunchomper:{name:"阳光大嘴花",hp:400,body:"chomper",petals:1,color:"#c39bd8",eat:1,chewTime:20,sunInt:14,sunVal:25,desc:"吃僵尸的间隙还能产阳光。"},
+sunbomb:{name:"阳光樱桃",hp:600,body:"cherry",petals:1,color:"#f28b82",sunInt:10,sunVal:25,deathBoom:900,desc:"持续产阳光，被吃掉时自爆伤敌。"},
+icepea:{name:"寒冰豌豆",hp:350,body:"shooter",ice:1,color:"#5fc7e8",barrels:1,dmg:32,rate:1.4,slow:0.45,slowDur:5,desc:"强化冰豌豆，伤害更高、减速更强。"},
+triplepea:{name:"三发射手",hp:350,body:"shooter",color:"#2f8f22",barrels:3,dmg:20,rate:1.5,desc:"一次连发三颗豌豆，火力拉满。"},
+peanut:{name:"豌豆坚果",hp:1400,body:"wall",shooterHead:1,color:"#c9a86b",barrels:1,dmg:20,rate:1.5,desc:"坚果的身子射手的头，又硬又能打。"},
+peamine:{name:"土豆射手",hp:350,body:"mine",shooterHead:1,color:"#b8c95e",mine:1,armTime:12,mineDmg:1800,barrels:1,dmg:20,rate:1.6,desc:"一边射豌豆，一边等僵尸踩雷。"},
+peachomper:{name:"豌豆大嘴花",hp:400,body:"chomper",shooterHead:1,color:"#8e6bc8",eat:1,chewTime:20,barrels:1,dmg:20,rate:1.6,desc:"远了射豌豆，近了直接吞。"},
+icerepeater:{name:"寒冰双发",hp:400,body:"shooter",ice:1,color:"#4fb8dd",barrels:2,dmg:20,rate:1.4,slow:0.5,slowDur:4,desc:"连发两颗冰豌豆，僵尸寸步难行。"},
+icenut:{name:"寒冰坚果",hp:2200,body:"wall",ice:1,color:"#a8d8e8",chill:1,desc:"啃它的僵尸会被冻得减速。"},
+icemine:{name:"寒冰土豆雷",hp:350,body:"mine",ice:1,color:"#9fd4e8",mine:1,armTime:10,mineDmg:1200,freezeBoom:1,desc:"爆炸并冻结周围僵尸3秒。"},
+icechomper:{name:"寒冰大嘴花",hp:400,body:"chomper",ice:1,color:"#7fb8dd",eat:1,chewTime:20,chill:1,desc:"冰镇大嘴，啃它的僵尸会被减速。"},
+bombpea:{name:"樱桃射手",hp:350,body:"shooter",fire:1,color:"#e86a4d",barrels:1,dmg:26,rate:1.6,splash:1,desc:"发射爆炸豌豆，溅射周围僵尸。"},
+bombrepeater:{name:"火焰双发",hp:400,body:"shooter",fire:1,color:"#dd4f2e",barrels:2,dmg:26,rate:1.5,splash:1,desc:"连发两颗火焰爆炸豌豆。"},
+torchwall:{name:"火炬坚果",hp:2200,body:"wall",fire:1,color:"#e08a4d",fireAura:1,deathBoom:600,desc:"豌豆穿过它会着火增伤；被吃掉时自爆。"},
+bombchomper:{name:"爆炸大嘴花",hp:450,body:"chomper",fire:1,color:"#c85a7a",eat:1,chewTime:18,deathBoom:900,desc:"吃僵尸更快，被吃掉时还会自爆。"},
+nutrepeater:{name:"双发坚果",hp:1500,body:"wall",shooterHead:1,color:"#bfa05e",barrels:2,dmg:20,rate:1.5,desc:"坚果身子双发头，硬核输出。"},
+nutchomper:{name:"坚果大嘴花",hp:1200,body:"chomper",color:"#a87fb8",eat:1,chewTime:22,desc:"血量超厚的大嘴花，咀嚼也不怕啃。"},
+tallnut:{name:"高坚果",hp:3600,body:"wall",tall:1,color:"#c98d4e",desc:"坚果加坚果，血量天花板。"}
+};
+/* 配方：两株基础植物 -> 杂交植物（顺序无关） */
+var RECIPES={
+"sunflower+sunflower":"twinflower","sunflower+peashooter":"sunpea","sunflower+snowpea":"sunsnow",
+"sunflower+repeater":"sunrepeater","sunflower+wallnut":"sunnut","sunflower+potatomine":"sunmine",
+"sunflower+cherrybomb":"sunbomb","sunflower+chomper":"sunchomper",
+"peashooter+snowpea":"icepea","peashooter+repeater":"triplepea","peashooter+wallnut":"peanut",
+"peashooter+potatomine":"peamine","peashooter+cherrybomb":"bombpea","peashooter+chomper":"peachomper",
+"snowpea+repeater":"icerepeater","snowpea+wallnut":"icenut","snowpea+potatomine":"icemine",
+"snowpea+chomper":"icechomper","repeater+wallnut":"nutrepeater","repeater+cherrybomb":"bombrepeater",
+"wallnut+wallnut":"tallnut","wallnut+cherrybomb":"torchwall","wallnut+chomper":"nutchomper",
+"cherrybomb+chomper":"bombchomper"
+};
+function recipeFor(a,b){
+  if(BASE_ORDER.indexOf(a)<0||BASE_ORDER.indexOf(b)<0)return null;
+  var k1=a+"+"+b,k2=b+"+"+a;
+  return RECIPES[k1]||RECIPES[k2]||null;
+}
+function recipeText(hid){
+  for(var k in RECIPES)if(RECIPES[k]===hid){
+    var p=k.split("+");return PLANTS[p[0]].name+" + "+PLANTS[p[1]].name;}
+  return "";
+}
+/* ---------- 数据：僵尸 ---------- */
+var ZOMBIES={
+normal:{name:"普通僵尸",hp:200,speed:13,desc:"最常见的僵尸，走得慢但别小看它。"},
+cone:{name:"路障僵尸",hp:570,speed:13,armor:"cone",desc:"头顶路障，血量是普通僵尸近三倍。"},
+bucket:{name:"铁桶僵尸",hp:1300,speed:13,armor:"bucket",desc:"铁桶护头，非常耐打。"},
+pole:{name:"撑杆僵尸",hp:500,speed:30,armor:"pole",desc:"跑得快，会撑杆跳过第一株植物。"},
+newspaper:{name:"读报僵尸",hp:430,speed:14,armor:"paper",desc:"报纸被打烂后会暴怒加速。"},
+football:{name:"橄榄球僵尸",hp:1650,speed:26,armor:"helmet",desc:"又快又硬的精英僵尸，优先集火。"}
+};
+/* ---------- 数据：关卡 ---------- */
+var UNLOCKS={1:["sunflower","peashooter"],2:["wallnut"],3:["potatomine"],4:["snowpea"],5:["repeater"],6:["chomper"],7:["cherrybomb"]};
+function plantsForLevel(lv){
+  var out=[];for(var i=1;i<=Math.min(lv,7);i++)(UNLOCKS[i]||[]).forEach(function(p){out.push(p);});
+  return out;
+}
+var LEVELS=[
+null,
+{total:8, interval:11,startSun:150,types:[["normal",1]],tip:"先种向日葵攒阳光，再种豌豆射手。试试把豌豆种到向日葵上杂交！"},
+{total:12,interval:10,startSun:150,types:[["normal",3],["cone",1]],tip:"新植物：坚果墙。路障僵尸出现了。"},
+{total:14,interval:9.5,startSun:150,types:[["normal",3],["cone",2]],tip:"新植物：土豆雷，便宜又好用，记得提前埋。"},
+{total:16,interval:9, startSun:175,types:[["normal",3],["cone",2],["pole",1]],tip:"新植物：寒冰射手。撑杆僵尸会跳过第一株植物！"},
+{total:18,interval:8.5,startSun:175,types:[["normal",3],["cone",2],["pole",1],["newspaper",1]],tip:"新植物：双发射手。读报僵尸报纸破了会加速。"},
+{total:20,interval:8, startSun:200,types:[["normal",3],["cone",2],["pole",1],["newspaper",1],["bucket",1]],tip:"新植物：大嘴花。铁桶僵尸很耐打，用杂交强化火力！"},
+{total:22,interval:7.5,startSun:200,types:[["normal",3],["cone",2],["pole",1],["newspaper",2],["bucket",1],["football",0.4]],tip:"新植物：樱桃炸弹。橄榄球僵尸又快又硬！"},
+{total:26,interval:7, startSun:200,types:[["normal",2],["cone",2],["pole",1],["newspaper",2],["bucket",2],["football",0.6]],tip:"僵尸大军压境，合理搭配杂交植物。"},
+{total:30,interval:6.5,startSun:225,types:[["normal",2],["cone",2],["pole",2],["newspaper",2],["bucket",2],["football",1]],tip:"倒数第二关，守住草坪！"},
+{total:36,interval:6, startSun:250,types:[["normal",2],["cone",2],["pole",2],["newspaper",2],["bucket",3],["football",1.4]],tip:"最终决战：一大波又一大波僵尸来袭！"}
+];
+function pickType(types){
+  var sum=0,i;for(i=0;i<types.length;i++)sum+=types[i][1];
+  var r=Math.random()*sum;
+  for(i=0;i<types.length;i++){r-=types[i][1];if(r<=0)return types[i][0];}
+  return types[0][0];
+}
+/* ---------- 存档与设置 ---------- */
+function loadJSON(k,def){try{var v=localStorage.getItem(k);return v?JSON.parse(v):def;}catch(e){return def;}}
+function saveJSON(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+var progress=loadJSON("pvzHybridProgress",{unlocked:1,cleared:{},bestWave:0});
+var settings=loadJSON("pvzHybridSettings",{sound:true,autoSun:false,speed:1});
+
+/* ---------- 音效（WebAudio 合成） ---------- */
+var AC=null;
+function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(AC&&AC.state==="suspended")AC.resume();return AC;}
+function tone(f,dur,type,vol,slide){
+  if(!settings.sound)return;var ac=audio();if(!ac)return;
+  var o=ac.createOscillator(),g=ac.createGain();
+  o.type=type||"sine";o.frequency.value=f;
+  if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,slide),ac.currentTime+dur);
+  g.gain.setValueAtTime(vol||0.12,ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001,ac.currentTime+dur);
+  o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+dur);
+}
+function noiseBurst(dur,vol){
+  if(!settings.sound)return;var ac=audio();if(!ac)return;
+  var len=ac.sampleRate*dur,buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);
+  for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
+  var s=ac.createBufferSource();s.buffer=buf;
+  var g=ac.createGain();g.gain.value=vol||0.25;
+  var f=ac.createBiquadFilter();f.type="lowpass";f.frequency.value=900;
+  s.connect(f);f.connect(g);g.connect(ac.destination);s.start();
+}
+var SFX={
+  shoot:function(){tone(620,0.09,"square",0.035,300);},
+  hit:function(){tone(180,0.06,"triangle",0.05,90);},
+  plant:function(){tone(300,0.14,"sine",0.14,520);},
+  hybrid:function(){[523,659,784,1046].forEach(function(f,i){setTimeout(function(){tone(f,0.22,"sine",0.13);},i*70);});},
+  sun:function(){tone(990,0.16,"sine",0.11,1320);},
+  boom:function(){noiseBurst(0.55,0.4);tone(90,0.5,"sine",0.3,40);},
+  bite:function(){noiseBurst(0.08,0.07);},
+  chomp:function(){tone(140,0.18,"square",0.12,60);noiseBurst(0.12,0.12);},
+  mower:function(){tone(110,0.7,"sawtooth",0.1,220);},
+  groan:function(){tone(rand(70,95),0.5,"sawtooth",0.045,55);},
+  horn:function(){tone(392,0.35,"square",0.09);setTimeout(function(){tone(392,0.5,"square",0.09);},380);},
+  error:function(){tone(160,0.16,"square",0.08,120);},
+  win:function(){[523,659,784,1046,1318].forEach(function(f,i){setTimeout(function(){tone(f,0.32,"triangle",0.15);},i*130);});},
+  lose:function(){[392,330,262,196].forEach(function(f,i){setTimeout(function(){tone(f,0.4,"triangle",0.15);},i*200);});}
+};
+/* ---------- 画布与坐标 ---------- */
+var W=1000,H=625,ROWS=5,COLS=9;
+var X0=142,Y0=112,CW=88,CH=97; /* 草坪左上角与格子尺寸，右缘 934 */
+var canvas=$("game"),ctx=canvas.getContext("2d");
+function fitCanvas(){
+  var r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,2.5);
+  canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+}
+window.addEventListener("resize",fitCanvas);
+function cellCenter(row,col){return{x:X0+col*CW+CW/2,y:Y0+row*CH+CH/2};}
+function toLogical(e){
+  var r=canvas.getBoundingClientRect();
+  return{x:(e.clientX-r.left)/r.width*W,y:(e.clientY-r.top)/r.height*H};
+}
+function cellAt(p){
+  var col=Math.floor((p.x-X0)/CW),row=Math.floor((p.y-Y0)/CH);
+  if(row<0||row>=ROWS||col<0||col>=COLS)return null;
+  return{row:row,col:col};
+}
+/* ---------- 游戏状态 ---------- */
+var G=null;
+function newGrid(){var g=[];for(var r=0;r<ROWS;r++){g.push([]);for(var c=0;c<COLS;c++)g[r].push(null);}return g;}
+function startGame(mode,level){
+  var cfg=mode==="adventure"?LEVELS[level]:null;
+  G={mode:mode,level:level||0,time:0,sun:cfg?cfg.startSun:200,
+    grid:newGrid(),zombies:[],bullets:[],suns:[],particles:[],floaters:[],
+    mowers:[],cooldowns:{},selected:null,shovel:false,hover:null,
+    paused:false,over:false,speed:settings.speed,skyTimer:4,spawned:0,killed:0,
+    queue:[],flags:[],wave:0,waveTimer:3,betweenWaves:false,total:cfg?cfg.total:0,
+    available:mode==="adventure"?plantsForLevel(level):BASE_ORDER.slice(),shake:0};
+  for(var r=0;r<ROWS;r++)G.mowers.push({row:r,x:92,state:"ready"});
+  if(mode==="adventure")buildSchedule(cfg);
+  buildCards();
+  $("topbar").classList.remove("hidden");$("levelInfo").classList.remove("hidden");
+  $("levelName").textContent=mode==="adventure"?("冒险 1-"+level):"生存模式";
+  ["scrHome","scrLevels","modalResult","modalPause"].forEach(function(id){$(id).classList.add("hidden");});
+  updateTopUI();
+  if(cfg&&cfg.tip)toast("1-"+level+"："+cfg.tip,4200);
+  if(mode==="survival")toast("生存模式：波次会越来越强，守住草坪！",3600);
+  showBanner(mode==="adventure"?("1-"+level+" 开始！"):"生存模式开始！");
+}
+function buildSchedule(cfg){
+  var t=11,flagAt=[Math.floor(cfg.total*0.45),cfg.total-1],i;
+  var flagCounts={};flagCounts[flagAt[0]]=Math.min(5,Math.ceil(cfg.total*0.22));
+  flagCounts[flagAt[1]]=Math.min(8,Math.ceil(cfg.total*0.3));
+  for(i=0;i<cfg.total;i++){
+    var isFlag=flagCounts[i]!==undefined;
+    if(isFlag){
+      G.flags.push({t:t,final:i===flagAt[1]});
+      var n=Math.min(flagCounts[i],cfg.total-i);
+      for(var j=0;j<n;j++)G.queue.push({t:t+j*rand(0.4,1.1),type:pickType(cfg.types),row:randi(0,ROWS-1)});
+      i+=n-1;t+=cfg.interval*2.2;
+    }else{
+      G.queue.push({t:t,type:pickType(cfg.types),row:randi(0,ROWS-1)});
+      t+=cfg.interval*rand(0.72,1.25)*(1-0.35*i/cfg.total);
+    }
+  }
+  G.queue.sort(function(a,b){return a.t-b.t;});
+  G.total=G.queue.length;
+}
+function survivalWave(n){
+  var count=5+n*2,types=[["normal",3],["cone",Math.min(3,n*0.5)]];
+  if(n>=2)types.push(["pole",1]);
+  if(n>=3)types.push(["newspaper",1.2]);
+  if(n>=4)types.push(["bucket",Math.min(3,n*0.4)]);
+  if(n>=6)types.push(["football",Math.min(2.5,(n-4)*0.4)]);
+  var interval=Math.max(2.6,8.5-n*0.55),t=G.time+1.5;
+  for(var i=0;i<count;i++){G.queue.push({t:t,type:pickType(types),row:randi(0,ROWS-1)});t+=interval*rand(0.6,1.2);}
+  G.queue.sort(function(a,b){return a.t-b.t;});
+  G.waveTotal=count;G.waveKilled=0;
+  showBanner("第 "+n+" 波僵尸来袭！");SFX.horn();
+  if(n>progress.bestWave){progress.bestWave=n;saveJSON("pvzHybridProgress",progress);}
+}
+function spawnZombie(type,row){
+  var d=ZOMBIES[type];
+  G.zombies.push({type:type,row:row,x:rand(965,1010),hp:d.hp,maxHp:d.hp,speed:d.speed,
+    slowUntil:0,slowFactor:1,freezeUntil:0,flash:0,biteTimer:0,walkPhase:rand(0,6.28),
+    eating:null,jumping:0,jumped:false,paperHp:type==="newspaper"?160:0,angry:false,dead:false});
+  G.spawned++;
+  if(Math.random()<0.35)SFX.groan();
+}
+
+/* ---------- 种植与杂交 ---------- */
+function makePlant(id,row,col){
+  var d=PLANTS[id];
+  return{id:id,row:row,col:col,hp:d.hp,maxHp:d.hp,phase:rand(0,6.28),
+    sunTimer:d.sunInt?rand(3.5,d.sunInt):0,shootTimer:rand(0.4,1),burst:0,burstTimer:0,
+    recoil:0,flash:0,age:0,chewUntil:0,chompAnim:0,fuse:d.instant?0.85:0,dead:false};
+}
+function tryPlant(cardId,row,col){
+  if(!G||G.over||G.paused)return false;
+  var def=PLANTS[cardId],cell=G.grid[row][col];
+  if(G.sun<def.cost){toast("阳光不够，需要 "+def.cost+" 阳光");SFX.error();return false;}
+  if((G.cooldowns[cardId]||0)>G.time){toast(def.name+" 还在冷却中");SFX.error();return false;}
+  if(cell){
+    var hid=recipeFor(cell.id,cardId);
+    if(!hid){
+      if(BASE_ORDER.indexOf(cell.id)<0)toast(PLANTS[cell.id].name+" 已经是杂交植物，不能再杂交了");
+      else toast(PLANTS[cell.id].name+" 和 "+def.name+" 不能杂交，换个配方试试（图鉴可查）");
+      SFX.error();return false;
+    }
+    G.sun-=def.cost;G.cooldowns[cardId]=G.time+def.cd;
+    var hpRatio=clamp(cell.hp/cell.maxHp,0,1);
+    var np=makePlant(hid,row,col);
+    np.hp=Math.round(np.maxHp*Math.max(hpRatio,0.6));
+    G.grid[row][col]=np;
+    var c=cellCenter(row,col);
+    burstParticles(c.x,c.y-10,26,["#ffd94d","#8be04e","#fff3b0","#ffb52e"],170);
+    addFloater(c.x,c.y-52,"杂交！"+PLANTS[hid].name,"#ffd94d",21);
+    SFX.hybrid();updateTopUI();return true;
+  }
+  G.sun-=def.cost;G.cooldowns[cardId]=G.time+def.cd;
+  G.grid[row][col]=makePlant(cardId,row,col);
+  var cc=cellCenter(row,col);
+  burstParticles(cc.x,cc.y+26,10,["#7a5230","#9c6b3f","#5d3d20"],80);
+  SFX.plant();updateTopUI();return true;
+}
+function removePlant(row,col,byZombie){
+  var p=G.grid[row][col];if(!p)return;
+  G.grid[row][col]=null;
+  var c=cellCenter(row,col);
+  burstParticles(c.x,c.y,14,["#57b93c","#8be04e","#3f9e2c"],110);
+  if(byZombie&&PLANTS[p.id].deathBoom)explodeAt(row,col,PLANTS[p.id].deathBoom,false);
+}
+function explodeAt(row,col,dmg,freeze){
+  var c=cellCenter(row,col);G.shake=Math.max(G.shake,7);SFX.boom();
+  burstParticles(c.x,c.y,42,freeze?["#bfefff","#7fd4f2","#ffffff"]:["#ffdf6b","#ff8a3c","#e63946","#5d3d20"],260);
+  addFloater(c.x,c.y-40,freeze?"冰冻爆炸！":"BOOM!","#ffdf6b",26);
+  G.zombies.forEach(function(z){
+    if(z.dead)return;
+    var zc=Math.floor((z.x-X0)/CW);
+    if(Math.abs(z.row-row)<=1&&Math.abs(zc-col)<=1){
+      if(freeze)z.freezeUntil=G.time+3;
+      damageZombie(z,dmg,null);
+    }
+  });
+}
+function burstParticles(x,y,n,colors,speed){
+  for(var i=0;i<n;i++){
+    var a=rand(0,6.28),s=rand(speed*0.25,speed);
+    G.particles.push({x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,life:rand(0.4,0.95),t:0,
+      color:choice(colors),size:rand(3,8)});
+  }
+}
+function addFloater(x,y,text,color,size){
+  G.floaters.push({x:x,y:y,text:text,color:color||"#fff",size:size||17,t:0,life:1.5});
+}
+function dropSun(x,y,value,fromSky){
+  G.suns.push({x:x,y:y,targetY:fromSky?rand(Y0+50,H-70):y+rand(14,30),value:value,
+    t:0,state:fromSky?"falling":"idle",spin:rand(0,6.28),vx:0,vy:0});
+}
+function collectSun(s){
+  if(s.state==="flying")return;
+  s.state="flying";G.sun+=s.value;SFX.sun();
+  addFloater(s.x,s.y-24,"+"+s.value,"#ffd94d",18);updateTopUI();
+}
+/* ---------- 战斗 ---------- */
+function damageZombie(z,dmg,bullet){
+  if(z.dead)return;
+  z.flash=0.12;
+  if(z.type==="newspaper"&&z.paperHp>0){
+    z.paperHp-=dmg;
+    if(z.paperHp<=0&&!z.angry){z.angry=true;z.speed=34;addFloater(z.x,Y0+z.row*CH+10,"暴怒！","#ff8a8e",17);SFX.groan();}
+  }else z.hp-=dmg;
+  if(bullet&&bullet.slow){z.slowUntil=G.time+bullet.slowDur;z.slowFactor=bullet.slow;}
+  if(z.hp<=0&&!z.dead){
+    z.dead=true;G.killed++;if(G.mode==="survival")G.waveKilled=(G.waveKilled||0)+1;
+    burstParticles(z.x,Y0+z.row*CH+46,16,["#9db38a","#6e7f5e","#c9d6b8"],120);
+    if(Math.random()<0.06)dropSun(z.x,Y0+z.row*CH+40,25,false);
+  }
+}
+function zombieAhead(row,x){
+  var best=null;
+  G.zombies.forEach(function(z){
+    if(z.row===row&&!z.dead&&z.x>x+16&&z.x<985&&(!best||z.x<best.x))best=z;
+  });
+  return best;
+}
+function updatePlant(p,dt){
+  var d=PLANTS[p.id],c=cellCenter(p.row,p.col);
+  p.age+=dt;p.recoil=Math.max(0,p.recoil-dt*5);p.flash=Math.max(0,p.flash-dt);
+  p.chompAnim=Math.max(0,p.chompAnim-dt*3);
+  if(d.instant){p.fuse-=dt;if(p.fuse<=0){G.grid[p.row][p.col]=null;explodeAt(p.row,p.col,d.boomDmg,false);}return;}
+  if(d.sunInt){
+    p.sunTimer-=dt;
+    if(p.sunTimer<=0){p.sunTimer=d.sunInt;dropSun(c.x+rand(-16,16),c.y-34,d.sunVal,false);
+      burstParticles(c.x,c.y-30,8,["#ffd94d","#fff3b0"],70);}
+  }
+  if(d.barrels){
+    if(p.burst>0){
+      p.burstTimer-=dt;
+      if(p.burstTimer<=0){p.burst--;p.burstTimer=0.19;fireBullet(p);}
+    }else{
+      p.shootTimer-=dt;
+      if(p.shootTimer<=0&&zombieAhead(p.row,c.x)){
+        p.shootTimer=d.rate;p.burst=d.barrels-1;p.burstTimer=0.19;fireBullet(p);
+      }else if(p.shootTimer<=0)p.shootTimer=0.12;
+    }
+  }
+  if(d.eat&&G.time>=p.chewUntil){
+    var target=null;
+    G.zombies.forEach(function(z){
+      if(z.row===p.row&&!z.dead&&z.jumping<=0&&z.x>c.x+6&&z.x<c.x+CW*1.25&&(!target||z.x<target.x))target=z;
+    });
+    if(target){
+      p.chompAnim=1;SFX.chomp();
+      if(target.type==="football"){damageZombie(target,700,null);p.chewUntil=G.time+10;}
+      else{damageZombie(target,99999,null);p.chewUntil=G.time+d.chewTime;}
+      burstParticles(target.x,c.y-6,12,["#9b5de5","#c39bd8"],100);
+    }
+  }
+  if(d.mine&&p.age>=d.armTime){
+    var hit=null;
+    G.zombies.forEach(function(z){
+      if(z.row===p.row&&!z.dead&&z.jumping<=0&&Math.abs(z.x-14-c.x)<42)hit=z;
+    });
+    if(hit){
+      G.grid[p.row][p.col]=null;SFX.boom();G.shake=Math.max(G.shake,6);
+      burstParticles(c.x,c.y,36,d.freezeBoom?["#bfefff","#7fd4f2","#fff"]:["#ffdf6b","#ff8a3c","#5d3d20"],240);
+      G.zombies.forEach(function(z){
+        if(z.row===p.row&&!z.dead&&Math.abs(z.x-c.x)<95){
+          if(d.freezeBoom)z.freezeUntil=G.time+3;
+          damageZombie(z,d.mineDmg,null);
+        }
+      });
+    }
+  }
+}
+function fireBullet(p){
+  var d=PLANTS[p.id],c=cellCenter(p.row,p.col);
+  p.recoil=1;SFX.shoot();
+  G.bullets.push({row:p.row,x:c.x+30,y:c.y-24,dmg:d.dmg,slow:d.slow||0,slowDur:d.slowDur||0,
+    fire:!!d.fire,splash:!!d.splash,ice:!!d.ice,dead:false});
+}
+function updateBullets(dt){
+  G.bullets.forEach(function(b){
+    if(b.dead)return;
+    var prevX=b.x;b.x+=330*dt;
+    /* 火炬坚果：豌豆穿过时着火增伤（冰豌豆会被融化成普通火豌豆） */
+    for(var col=0;col<COLS;col++){
+      var p=G.grid[b.row][col];
+      if(p&&PLANTS[p.id].fireAura){
+        var cx=cellCenter(b.row,col).x;
+        if(prevX<cx&&b.x>=cx&&!b.fire){b.fire=true;b.splash=true;b.dmg+=14;b.ice=false;b.slow=0;
+          burstParticles(cx,b.y,8,["#ff8a3c","#ffdf6b"],90);}
+      }
+    }
+    var target=null;
+    G.zombies.forEach(function(z){
+      if(z.row===b.row&&!z.dead&&z.jumping<=0&&b.x>=z.x-20&&b.x<=z.x+26&&(!target||z.x<target.x))target=z;
+    });
+    if(target){
+      b.dead=true;SFX.hit();
+      burstParticles(b.x,b.y,6,b.fire?["#ff8a3c","#ffdf6b"]:(b.ice?["#bfefff","#7fd4f2"]:["#8be04e","#57b93c"]),80);
+      damageZombie(target,b.dmg,b);
+      if(b.splash)G.zombies.forEach(function(z){
+        if(z!==target&&z.row===b.row&&!z.dead&&Math.abs(z.x-target.x)<72)damageZombie(z,Math.round(b.dmg*0.55),null);
+      });
+    }
+    if(b.x>W+20)b.dead=true;
+  });
+  G.bullets=G.bullets.filter(function(b){return !b.dead;});
+}
+function updateZombie(z,dt){
+  z.flash=Math.max(0,z.flash-dt);
+  if(G.time<z.freezeUntil)return;
+  var slow=G.time<z.slowUntil?z.slowFactor:1;
+  var rowY=Y0+z.row*CH;
+  if(z.jumping>0){
+    z.jumping-=dt;z.x-=150*dt;z.walkPhase+=dt*6;
+    if(z.jumping<=0){z.jumped=true;z.speed=14;}
+    return;
+  }
+  var mouth=z.x-24,col=Math.floor((mouth-X0)/CW);
+  var plant=(col>=0&&col<COLS)?G.grid[z.row][col]:null;
+  if(plant&&mouth<X0+(col+1)*CW-4&&mouth>X0-10){
+    if(z.type==="pole"&&!z.jumped&&PLANTS[plant.id].body!=="mine"){
+      z.jumping=0.72;SFX.groan();return;
+    }
+    z.eating=plant;z.biteTimer-=dt;z.walkPhase+=dt*3;
+    if(PLANTS[plant.id].chill){z.slowUntil=G.time+1.2;z.slowFactor=0.55;}
+    if(z.biteTimer<=0){
+      z.biteTimer=0.5;plant.hp-=26;plant.flash=0.15;SFX.bite();
+      burstParticles(mouth,rowY+52,4,["#57b93c","#8be04e"],60);
+      if(plant.hp<=0)removePlant(plant.row,plant.col,true);
+    }
+    return;
+  }
+  z.eating=null;
+  z.x-=z.speed*slow*dt;
+  z.walkPhase+=dt*(z.speed*slow)*0.16;
+  /* 小推车 / 进屋 */
+  var mower=G.mowers[z.row];
+  if(z.x<X0-8&&mower.state==="ready"){
+    mower.state="running";SFX.mower();showBanner("小推车出动！");
+  }
+  if(z.x<52&&mower.state!=="running")loseGame();
+}
+function update(dt){
+  if(!G||G.paused||G.over)return;
+  G.time+=dt;G.shake=Math.max(0,G.shake-dt*22);
+  /* 出怪 */
+  while(G.queue.length&&G.queue[0].t<=G.time){
+    var q=G.queue.shift();spawnZombie(q.type,q.row);
+  }
+  if(G.mode==="adventure"){
+    G.flags.forEach(function(f){
+      if(!f.shown&&G.time>=f.t){f.shown=true;showBanner(f.final?"最后一大波僵尸！":"一大波僵尸正在接近！");SFX.horn();}
+    });
+  }else{
+    if(G.queue.length===0&&G.zombies.length===0){
+      G.waveTimer-=dt;
+      if(G.waveTimer<=0){G.wave++;survivalWave(G.wave);G.waveTimer=7;
+        if(G.wave>1){G.sun+=50;addFloater(500,180,"波次奖励 +50 阳光","#ffd94d",20);updateTopUI();}}
+    }
+  }
+  /* 天上掉阳光 */
+  G.skyTimer-=dt;
+  if(G.skyTimer<=0){G.skyTimer=rand(7,10);dropSun(rand(X0+40,X0+COLS*CW-40),96,25,true);}
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+    var p=G.grid[r][c];if(p)updatePlant(p,dt);
+  }
+  G.zombies.forEach(function(z){if(!z.dead)updateZombie(z,dt);});
+  G.zombies=G.zombies.filter(function(z){return !z.dead;});
+  updateBullets(dt);
+  /* 小推车 */
+  G.mowers.forEach(function(m){
+    if(m.state!=="running")return;
+    m.x+=430*dt;
+    G.zombies.forEach(function(z){
+      if(z.row===m.row&&!z.dead&&z.x<m.x+44)damageZombie(z,99999,null);
+    });
+    if(m.x>W+60)m.state="gone";
+  });
+  G.zombies=G.zombies.filter(function(z){return !z.dead;});
+  /* 阳光 */
+  G.suns.forEach(function(s){
+    s.t+=dt;s.spin+=dt*2.2;
+    if(s.state==="falling"){s.y+=52*dt;if(s.y>=s.targetY){s.y=s.targetY;s.state="idle";}}
+    else if(s.state==="idle"){
+      if(s.y<s.targetY)s.y=Math.min(s.targetY,s.y+40*dt);
+      if(settings.autoSun&&s.t>0.7)collectSun(s);
+      if(s.t>11)s.state="gone";
+    }else if(s.state==="flying"){
+      var dx=52-s.x,dy=48-s.y,dist=Math.hypot(dx,dy)||1;
+      s.x+=dx/dist*950*dt;s.y+=dy/dist*950*dt;
+      if(dist<26)s.state="gone";
+    }
+  });
+  G.suns=G.suns.filter(function(s){return s.state!=="gone";});
+  G.particles.forEach(function(pt){
+    pt.t+=dt;pt.x+=pt.vx*dt;pt.y+=pt.vy*dt;pt.vy+=330*dt;
+  });
+  G.particles=G.particles.filter(function(pt){return pt.t<pt.life;});
+  G.floaters.forEach(function(f){f.t+=dt;f.y-=34*dt;});
+  G.floaters=G.floaters.filter(function(f){return f.t<f.life;});
+  updateTopUI();
+  /* 胜负 */
+  if(G.mode==="adventure"&&!G.over&&G.queue.length===0&&G.zombies.length===0&&G.spawned>0)winGame();
+}
+function winGame(){
+  G.over=true;SFX.win();
+  progress.cleared[G.level]=true;
+  var newPlant=null;
+  if(G.level<10&&progress.unlocked<G.level+1){
+    progress.unlocked=G.level+1;
+    if(UNLOCKS[G.level+1])newPlant=PLANTS[UNLOCKS[G.level+1][0]].name;
+  }
+  saveJSON("pvzHybridProgress",progress);
+  $("resultTitle").textContent="🎉 胜利！";
+  $("resultTitle").className="resultBig";
+  $("resultDetail").innerHTML="成功守住 1-"+G.level+"，消灭僵尸 "+G.killed+" 只。"+
+    (newPlant?"<br>解锁新植物：<b>"+newPlant+"</b>，去图鉴看看它的杂交配方！":"")+
+    (G.level>=10?"<br>冒险模式全部通关！去生存模式挑战无尽波次吧。":"");
+  $("btnNext").classList.toggle("hidden",G.level>=10);
+  $("btnNext").textContent="下一关 1-"+(G.level+1)+" →";
+  setTimeout(function(){$("modalResult").classList.remove("hidden");},650);
+}
+function loseGame(){
+  if(!G||G.over)return;
+  G.over=true;SFX.lose();SFX.groan();
+  $("resultTitle").textContent="僵尸吃掉了你的脑子！";
+  $("resultTitle").className="resultBig lose";
+  $("resultDetail").innerHTML=G.mode==="survival"
+    ?"生存模式坚持到第 <b>"+G.wave+"</b> 波，消灭僵尸 "+G.killed+" 只。最高纪录：第 "+progress.bestWave+" 波。"
+    :"1-"+G.level+" 防守失败，消灭僵尸 "+G.killed+" 只。多用杂交植物强化火力，再试一次！";
+  $("btnNext").classList.add("hidden");
+  setTimeout(function(){$("modalResult").classList.remove("hidden");},650);
+}
+
+/* ---------- 原创绘制：植物 ---------- */
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+function circle(g,x,y,r){g.beginPath();g.arc(x,y,r,0,6.29);}
+function leafBase(g,x,y,s){
+  g.fillStyle="#3f9e2c";
+  [-1,1].forEach(function(dir){
+    g.save();g.translate(x,y);g.scale(dir*s,s);g.rotate(-0.5);
+    g.beginPath();g.ellipse(16,0,17,7,0,0,6.29);g.fill();g.restore();
+  });
+}
+function drawPetals(g,x,y,r,color){
+  g.fillStyle=color;
+  for(var i=0;i<12;i++){
+    var a=i/12*6.283;
+    g.save();g.translate(x+Math.cos(a)*r,y+Math.sin(a)*r);g.rotate(a);
+    g.beginPath();g.ellipse(0,0,r*0.52,r*0.3,0,0,6.29);g.fill();g.restore();
+  }
+}
+function drawFace(g,x,y,s,happy){
+  g.fillStyle="#243016";
+  circle(g,x-6*s,y-2*s,2.4*s);g.fill();circle(g,x+6*s,y-2*s,2.4*s);g.fill();
+  g.strokeStyle="#243016";g.lineWidth=2*s;g.beginPath();
+  if(happy)g.arc(x,y+2*s,7*s,0.25,2.89);else{g.moveTo(x-5*s,y+7*s);g.lineTo(x+5*s,y+7*s);}
+  g.stroke();
+  g.fillStyle="rgba(255,140,140,.55)";
+  circle(g,x-12*s,y+5*s,4*s);g.fill();circle(g,x+12*s,y+5*s,4*s);g.fill();
+}
+function drawShooterHead(g,x,y,s,d,recoil){
+  var bx=x-(recoil||0)*5*s;
+  if(d.petals)drawPetals(g,bx,y,19*s,"#ffb52e");
+  g.fillStyle=d.color;circle(g,bx,y,19*s);g.fill();
+  g.strokeStyle="rgba(0,0,0,.18)";g.lineWidth=2*s;g.stroke();
+  /* 炮管 */
+  g.fillStyle=d.color;rr(g,bx+8*s,y-7*s,24*s,14*s,7*s);g.fill();g.stroke();
+  g.fillStyle="#243016";circle(g,bx+31*s,y,5.4*s);g.fill();
+  if(d.ice){g.fillStyle="#dff6ff";for(var i=0;i<5;i++){var a=-2.4+i*0.55;
+    g.save();g.translate(bx+Math.cos(a)*17*s,y+Math.sin(a)*17*s);g.rotate(a+1.57);
+    g.beginPath();g.moveTo(-4*s,4*s);g.lineTo(0,-11*s);g.lineTo(4*s,4*s);g.closePath();g.fill();g.restore();}}
+  if(d.fire){g.fillStyle="#ff8a3c";for(var j=0;j<4;j++){var a2=-2.2+j*0.6;
+    g.save();g.translate(bx+Math.cos(a2)*16*s,y+Math.sin(a2)*16*s);g.rotate(a2+1.57);
+    g.beginPath();g.moveTo(-5*s,5*s);g.quadraticCurveTo(0,-16*s,5*s,5*s);g.closePath();g.fill();g.restore();}}
+  g.fillStyle="#243016";circle(g,bx-3*s,y-6*s,2.6*s);g.fill();
+}
+function drawPlant(g,id,x,y,s,opt){
+  opt=opt||{};var d=PLANTS[id];
+  var sway=Math.sin((opt.time||0)*2.2+(opt.phase||0))*0.045;
+  g.save();g.translate(x,y);g.rotate(sway);
+  if(opt.flash>0){g.shadowColor="#fff";g.shadowBlur=18;}
+  var body=d.body;
+  if(body==="mine"){
+    g.fillStyle="#6e4a26";g.beginPath();g.ellipse(0,26*s,30*s,11*s,0,0,6.29);g.fill();
+    g.fillStyle=d.color;g.beginPath();g.ellipse(0,14*s,24*s,19*s,0,3.14,0);g.fill();
+    g.strokeStyle="rgba(0,0,0,.2)";g.lineWidth=2*s;g.stroke();
+    if(d.petals)drawPetals(g,-14*s,-2*s,9*s,"#ffb52e");
+    if(d.ice){g.fillStyle="#dff6ff";circle(g,12*s,2*s,6*s);g.fill();}
+    g.strokeStyle="#3f9e2c";g.lineWidth=3.4*s;g.beginPath();
+    g.moveTo(0,-3*s);g.quadraticCurveTo(2*s,-16*s,8*s,-20*s);g.stroke();
+    var armed=opt.armed,blink=armed&&(Math.floor((opt.time||0)*3)%2===0);
+    g.fillStyle=armed?(blink?"#ff3b30":"#a31610"):"#8a8a8a";
+    circle(g,9*s,-21*s,5*s);g.fill();
+    drawFace(g,-2*s,12*s,s*0.8,armed);
+    if(d.shooterHead)drawShooterHead(g,8*s,-16*s,s*0.72,d,opt.recoil);
+  }else if(body==="wall"){
+    leafBase(g,0,30*s,s);
+    var tall=d.tall?1.35:1;
+    if(d.petals)drawPetals(g,0,-30*s*tall,13*s,"#ffb52e");
+    g.fillStyle=d.color;
+    g.beginPath();g.ellipse(0,4*s,25*s,33*s*tall,0,0,6.29);g.fill();
+    g.strokeStyle="rgba(0,0,0,.22)";g.lineWidth=2*s;g.stroke();
+    g.strokeStyle="rgba(120,72,20,.35)";g.lineWidth=2.4*s;
+    g.beginPath();g.moveTo(-13*s,-22*s*tall);g.quadraticCurveTo(-18*s,4*s,-12*s,26*s);g.stroke();
+    g.beginPath();g.moveTo(13*s,-22*s*tall);g.quadraticCurveTo(18*s,4*s,12*s,26*s);g.stroke();
+    if(d.ice){g.fillStyle="rgba(191,239,255,.75)";
+      circle(g,-14*s,-18*s,8*s);g.fill();circle(g,15*s,14*s,7*s);g.fill();circle(g,4*s,-30*s,6*s);g.fill();}
+    if(d.fire){g.fillStyle="#ff8a3c";for(var i=0;i<3;i++){
+      g.save();g.translate(-10*s+i*10*s,-32*s);g.beginPath();
+      g.moveTo(-6*s,6*s);g.quadraticCurveTo(0,-18*s,6*s,6*s);g.closePath();g.fill();g.restore();}}
+    drawFace(g,0,-4*s,s,true);
+    if(d.shooterHead)drawShooterHead(g,10*s,-40*s,s*0.8,d,opt.recoil);
+  }else if(body==="cherry"){
+    g.strokeStyle="#3f7d2c";g.lineWidth=4*s;g.beginPath();
+    g.moveTo(-14*s,2*s);g.quadraticCurveTo(-4*s,-30*s,12*s,-36*s);
+    g.moveTo(16*s,8*s);g.quadraticCurveTo(14*s,-18*s,12*s,-36*s);g.stroke();
+    g.fillStyle="#57b93c";g.save();g.translate(14*s,-38*s);g.rotate(-0.5);
+    g.beginPath();g.ellipse(10*s,0,13*s,6*s,0,0,6.29);g.fill();g.restore();
+    if(d.petals)drawPetals(g,0,-30*s,10*s,"#ffb52e");
+    [[-15,14,21],[16,20,18]].forEach(function(p){
+      g.fillStyle=d.color;circle(g,p[0]*s,p[1]*s,p[2]*s);g.fill();
+      g.strokeStyle="rgba(0,0,0,.2)";g.lineWidth=2*s;g.stroke();
+      g.fillStyle="rgba(255,255,255,.5)";circle(g,(p[0]-7)*s,(p[1]-8)*s,5*s);g.fill();
+    });
+    drawFace(g,-15*s,12*s,s*0.9,false);drawFace(g,16*s,18*s,s*0.8,false);
+  }else if(body==="chomper"){
+    leafBase(g,0,30*s,s);
+    g.strokeStyle="#3f9e2c";g.lineWidth=7*s;g.beginPath();
+    g.moveTo(0,30*s);g.quadraticCurveTo(-4*s,8*s,0,-4*s);g.stroke();
+    var chew=opt.chewing,open=chew?0.08:(0.5+Math.sin((opt.time||0)*3+(opt.phase||0))*0.14)+(opt.chompAnim||0)*0.5;
+    g.save();g.translate(2*s,-14*s);
+    if(d.petals)drawPetals(g,-12*s,-8*s,10*s,"#ffb52e");
+    /* 下颚 */
+    g.save();g.rotate(open*0.55);g.fillStyle=d.color;
+    g.beginPath();g.ellipse(14*s,4*s,25*s,12*s,0,0,3.14);g.fill();g.restore();
+    /* 上颚 */
+    g.save();g.rotate(-open*0.55);g.fillStyle=d.color;
+    g.beginPath();g.ellipse(14*s,-4*s,26*s,15*s,0,3.14,6.29);g.fill();
+    g.fillStyle="#fff";
+    for(var i=0;i<5;i++){var tx=(-4+i*10)*s;
+      g.beginPath();g.moveTo(tx,-3*s);g.lineTo(tx+4*s,6*s);g.lineTo(tx+8*s,-3*s);g.closePath();g.fill();}
+    g.restore();
+    g.fillStyle="#7a3fa0";circle(g,-8*s,-16*s,6*s);g.fill();circle(g,4*s,-20*s,5*s);g.fill();
+    if(d.ice){g.fillStyle="#dff6ff";circle(g,-2*s,-24*s,6*s);g.fill();}
+    if(d.fire){g.fillStyle="#ff8a3c";g.beginPath();g.moveTo(-8*s,-18*s);
+      g.quadraticCurveTo(-2*s,-38*s,4*s,-18*s);g.closePath();g.fill();}
+    g.restore();
+    if(d.shooterHead)drawShooterHead(g,-16*s,-34*s,s*0.66,d,opt.recoil);
+  }else if(body==="sun"){
+    leafBase(g,0,30*s,s);
+    g.strokeStyle="#3f9e2c";g.lineWidth=6*s;g.beginPath();
+    g.moveTo(0,30*s);g.quadraticCurveTo(3*s,12*s,0,2*s);g.stroke();
+    var heads=d.twin?[[-15,-16],[15,-20]]:[[0,-16]];
+    heads.forEach(function(hd){
+      drawPetals(g,hd[0]*s,hd[1]*s,17*s,"#ffb52e");
+      g.fillStyle=d.color;circle(g,hd[0]*s,hd[1]*s,16*s);g.fill();
+      g.strokeStyle="rgba(160,100,0,.4)";g.lineWidth=2*s;g.stroke();
+      drawFace(g,hd[0]*s,hd[1]*s,s*0.9,true);
+    });
+  }else{ /* shooter */
+    leafBase(g,0,30*s,s);
+    g.strokeStyle="#3f9e2c";g.lineWidth=6*s;g.beginPath();
+    g.moveTo(0,30*s);g.quadraticCurveTo(-3*s,8*s,0,-4*s);g.stroke();
+    drawShooterHead(g,0,-18*s,s,d,opt.recoil);
+    if(d.barrels>=2){g.fillStyle="#2c5c1e";circle(g,-13*s,-34*s,7*s);g.fill();
+      g.fillStyle=d.color;circle(g,-13*s,-34*s,5.4*s);g.fill();}
+    if(d.barrels>=3){g.fillStyle="#2c5c1e";circle(g,4*s,-40*s,7*s);g.fill();
+      g.fillStyle=d.color;circle(g,4*s,-40*s,5.4*s);g.fill();}
+  }
+  g.restore();
+}
+/* ---------- 原创绘制：僵尸 ---------- */
+function drawZombie(g,z,x,y,s,time){
+  var d=ZOMBIES[z.type||z],type=z.type||z;
+  var eating=!!z.eating,phase=z.walkPhase||0;
+  var bob=eating?Math.sin(time*9)*2:Math.abs(Math.sin(phase))*3;
+  var slowed=z.slowUntil&&time<z.slowUntil,frozen=z.freezeUntil&&time<z.freezeUntil;
+  var jumpY=0;
+  if(z.jumping>0)jumpY=-Math.sin((0.72-z.jumping)/0.72*3.14)*64;
+  g.save();g.translate(x,y-bob*s+jumpY*s);
+  if(z.flash>0){g.shadowColor="#fff";g.shadowBlur=16;}
+  var skin=slowed||frozen?"#a8c8d8":"#b5c49a",coat=type==="football"?"#c0392b":"#6e6257",
+      pants=type==="football"?"#f2f2f2":"#4a4238";
+  /* 腿 */
+  g.strokeStyle=pants;g.lineWidth=9*s;g.lineCap="round";
+  var swing=eating?4:Math.sin(phase)*13;
+  g.beginPath();g.moveTo(-2*s,26*s);g.lineTo((-6+swing)*s,52*s);g.stroke();
+  g.beginPath();g.moveTo(4*s,26*s);g.lineTo((8-swing)*s,52*s);g.stroke();
+  g.fillStyle="#33291f";
+  g.beginPath();g.ellipse((-9+swing)*s,54*s,8*s,4*s,0,0,6.29);g.fill();
+  g.beginPath();g.ellipse((5-swing)*s,54*s,8*s,4*s,0,0,6.29);g.fill();
+  /* 躯干 */
+  g.fillStyle=coat;rr(g,-15*s,-24*s,31*s,54*s,9*s);g.fill();
+  g.strokeStyle="rgba(0,0,0,.25)";g.lineWidth=2*s;g.stroke();
+  if(type==="football"){g.fillStyle="#fff";g.font="bold "+(17*s)+"px sans-serif";
+    g.textAlign="center";g.fillText("7",0,8*s);}
+  else{g.fillStyle="#8a7a63";rr(g,-15*s,8*s,31*s,7*s,3*s);g.fill();}
+  /* 手臂（向前伸） */
+  g.strokeStyle=skin;g.lineWidth=8*s;
+  var armBob=eating?Math.sin(time*9)*4:Math.sin(phase)*3;
+  g.beginPath();g.moveTo(-8*s,-14*s);g.lineTo((-38)*s,(-6+armBob)*s);g.stroke();
+  g.beginPath();g.moveTo(-4*s,-6*s);g.lineTo((-34)*s,(4-armBob)*s);g.stroke();
+  /* 头 */
+  var headTilt=eating?Math.sin(time*9)*0.16:Math.sin(phase*0.5)*0.05;
+  g.save();g.translate(-4*s,-38*s);g.rotate(headTilt);
+  g.fillStyle=skin;circle(g,0,0,16*s);g.fill();
+  g.strokeStyle="rgba(0,0,0,.22)";g.lineWidth=2*s;g.stroke();
+  g.fillStyle="#243016";circle(g,-7*s,-3*s,2.6*s);g.fill();circle(g,4*s,-3*s,2.2*s);g.fill();
+  g.strokeStyle="#4a3b28";g.lineWidth=2.4*s;g.beginPath();
+  if(z.angry){g.moveTo(-11*s,9*s);g.lineTo(-1*s,5*s);g.lineTo(8*s,9*s);}
+  else g.arc(-3*s,7*s,6*s,0.3,2.6);
+  g.stroke();
+  g.fillStyle="#fff";rr(g,-8*s,8*s,5*s,5*s,1*s);g.fill();rr(g,-1*s,9*s,4*s,4*s,1*s);g.fill();
+  /* 装备 */
+  var hpFrac=z.maxHp?z.hp/z.maxHp:1;
+  if(type==="cone"&&hpFrac>0.35){
+    g.fillStyle="#e67e22";g.beginPath();
+    g.moveTo(-15*s,-12*s);g.lineTo(0,-46*s);g.lineTo(15*s,-12*s);g.closePath();g.fill();
+    g.fillStyle="#fff";rr(g,-9*s,-28*s,18*s,6*s,2*s);g.fill();
+  }else if(type==="bucket"&&hpFrac>0.16){
+    g.fillStyle="#b8c0c8";rr(g,-16*s,-42*s,33*s,32*s,5*s);g.fill();
+    g.strokeStyle="#7a848e";g.lineWidth=2.4*s;g.stroke();
+    g.beginPath();g.moveTo(-16*s,-30*s);g.lineTo(17*s,-30*s);g.stroke();
+  }else if(type==="football"&&hpFrac>0.24){
+    g.fillStyle="#c0392b";g.beginPath();g.arc(1*s,-3*s,18*s,3.14,6.29);g.fill();
+    g.fillStyle="#fff";rr(g,-3*s,-22*s,7*s,18*s,3*s);g.fill();
+    g.strokeStyle="#e8e8e8";g.lineWidth=3*s;g.beginPath();
+    g.moveTo(-16*s,-2*s);g.lineTo(-22*s,10*s);g.lineTo(-10*s,12*s);g.stroke();
+  }
+  g.restore();
+  /* 报纸 */
+  if(type==="newspaper"&&z.paperHp>0){
+    g.save();g.translate(-34*s,-16*s);g.rotate(-0.06);
+    g.fillStyle="#f4f1e4";rr(g,-17*s,-22*s,34*s,44*s,3*s);g.fill();
+    g.strokeStyle="#9a958a";g.lineWidth=2*s;g.stroke();
+    g.fillStyle="#555";g.font="bold "+(9*s)+"px sans-serif";g.textAlign="center";
+    g.fillText("日报",0,-11*s);
+    g.fillStyle="#aaa";
+    for(var i=0;i<4;i++)g.fillRect(-12*s,(-4+i*7)*s,24*s,3*s);
+    if(z.paperHp<80){g.strokeStyle="#777";g.beginPath();
+      g.moveTo(-6*s,-22*s);g.lineTo(2*s,-4*s);g.lineTo(-4*s,12*s);g.stroke();}
+    g.restore();
+  }
+  /* 撑杆 */
+  if(type==="pole"&&!z.jumped){
+    g.strokeStyle="#c98d4e";g.lineWidth=5*s;g.beginPath();
+    g.moveTo(-30*s,52*s);g.lineTo(6*s,-58*s);g.stroke();
+  }
+  if(frozen){g.fillStyle="rgba(160,225,255,.45)";rr(g,-26*s,-62*s,54*s,118*s,14*s);g.fill();
+    g.strokeStyle="#dff6ff";g.lineWidth=2.4*s;g.stroke();}
+  g.restore();
+  /* 血条 */
+  if(z.maxHp&&z.hp<z.maxHp){
+    var w=46*s;g.fillStyle="rgba(0,0,0,.45)";rr(g,x-w/2,y-72*s,w,6*s,3*s);g.fill();
+    g.fillStyle=z.hp/z.maxHp>0.4?"#8be04e":"#ff5a5f";
+    rr(g,x-w/2,y-72*s,w*clamp(z.hp/z.maxHp,0,1),6*s,3*s);g.fill();
+  }
+}
+function drawSunToken(g,x,y,r,spin){
+  g.save();g.translate(x,y);g.rotate(spin);
+  g.fillStyle="rgba(255,201,60,.85)";
+  for(var i=0;i<8;i++){g.save();g.rotate(i/8*6.283);
+    g.beginPath();g.moveTo(-r*0.34,-r*0.72);g.lineTo(0,-r*1.32);g.lineTo(r*0.34,-r*0.72);
+    g.closePath();g.fill();g.restore();}
+  var grad=g.createRadialGradient(-r*0.3,-r*0.3,r*0.2,0,0,r);
+  grad.addColorStop(0,"#fff3b0");grad.addColorStop(1,"#ffb52e");
+  g.fillStyle=grad;circle(g,0,0,r);g.fill();
+  g.restore();
+  drawFace(g,x,y,r/26,true);
+}
+
+/* ---------- 场景渲染 ---------- */
+function render(){
+  var sx=canvas.width/W,sy=canvas.height/H;
+  ctx.setTransform(sx,0,0,sy,0,0);
+  ctx.clearRect(0,0,W,H);
+  var t=G?G.time:performance.now()/1000;
+  ctx.save();
+  if(G&&G.shake>0)ctx.translate(rand(-G.shake,G.shake),rand(-G.shake,G.shake));
+  /* 草坪 */
+  for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+    ctx.fillStyle=(r+c)%2?"#79b84a":"#86c455";
+    ctx.fillRect(X0+c*CW,Y0+r*CH,CW,CH);
+  }
+  ctx.fillStyle="#8fce63";ctx.fillRect(0,Y0,X0,ROWS*CH);
+  ctx.fillStyle="#a8d97e";ctx.fillRect(X0+COLS*CW,Y0,W-(X0+COLS*CW),ROWS*CH);
+  ctx.fillStyle="#c9b18a";ctx.fillRect(0,0,W,Y0);
+  ctx.fillStyle="#b39a6e";ctx.fillRect(0,Y0-8,W,8);
+  ctx.fillStyle="#6fa843";ctx.fillRect(0,Y0+ROWS*CH,W,H-(Y0+ROWS*CH));
+  /* 房子一侧 */
+  ctx.fillStyle="#e8dcc0";ctx.fillRect(0,Y0,52,ROWS*CH);
+  ctx.fillStyle="#b8543f";ctx.beginPath();
+  ctx.moveTo(0,Y0);ctx.lineTo(58,Y0);ctx.lineTo(0,Y0+64);ctx.closePath();ctx.fill();
+  ctx.fillStyle="#7a5230";rr(ctx,10,Y0+ROWS*CH/2-42,34,84,6);ctx.fill();
+  ctx.fillStyle="#ffd94d";circle(ctx,37,Y0+ROWS*CH/2,4);ctx.fill();
+  /* 右侧小花点缀 */
+  ctx.fillStyle="rgba(255,255,255,.5)";
+  for(var i=0;i<14;i++){var fx=942+((i*37)%48),fy=Y0+24+((i*89)%440);
+    circle(ctx,fx,fy,3);ctx.fill();}
+  if(G){
+    /* 选中卡时高亮可种/可杂交格子 */
+    if(G.selected&&!G.over){
+      for(var r2=0;r2<ROWS;r2++)for(var c2=0;c2<COLS;c2++){
+        var cell=G.grid[r2][c2],canHybrid=cell&&recipeFor(cell.id,G.selected);
+        if(!cell){ctx.fillStyle="rgba(255,255,255,.13)";ctx.fillRect(X0+c2*CW+3,Y0+r2*CH+3,CW-6,CH-6);}
+        else if(canHybrid){
+          ctx.fillStyle="rgba(255,201,60,.34)";ctx.fillRect(X0+c2*CW+3,Y0+r2*CH+3,CW-6,CH-6);
+          ctx.strokeStyle="#ffc93c";ctx.lineWidth=3;
+          rr(ctx,X0+c2*CW+4,Y0+r2*CH+4,CW-8,CH-8,10);ctx.stroke();
+          ctx.fillStyle="#7a4d00";ctx.font="bold 15px sans-serif";ctx.textAlign="center";
+          ctx.fillText("杂交!",X0+c2*CW+CW/2,Y0+r2*CH+20);
+        }
+      }
+    }
+    if(G.hover&&G.selected){
+      ctx.strokeStyle="rgba(255,255,255,.9)";ctx.lineWidth=3;
+      rr(ctx,X0+G.hover.col*CW+3,Y0+G.hover.row*CH+3,CW-6,CH-6,10);ctx.stroke();
+      var hc=cellCenter(G.hover.row,G.hover.col);
+      ctx.globalAlpha=0.55;
+      drawPlant(ctx,G.selected,hc.x,hc.y+8,0.92,{time:t});
+      ctx.globalAlpha=1;
+    }
+    /* 小推车 */
+    G.mowers.forEach(function(m){
+      if(m.state==="gone")return;
+      var my=Y0+m.row*CH+CH/2+16;
+      ctx.fillStyle="rgba(0,0,0,.2)";ctx.beginPath();ctx.ellipse(m.x,my+20,26,7,0,0,6.29);ctx.fill();
+      ctx.fillStyle="#d93b30";rr(ctx,m.x-24,my-16,48,30,8);ctx.fill();
+      ctx.fillStyle="#a31610";rr(ctx,m.x-24,my-16,48,10,5);ctx.fill();
+      ctx.strokeStyle="#555";ctx.lineWidth=4;ctx.beginPath();
+      ctx.moveTo(m.x-20,my-12);ctx.lineTo(m.x-34,my-34);ctx.stroke();
+      ctx.fillStyle="#333";circle(ctx,m.x-14,my+16,8);ctx.fill();circle(ctx,m.x+15,my+16,8);ctx.fill();
+      ctx.fillStyle="#bbb";circle(ctx,m.x-14,my+16,3.4);ctx.fill();circle(ctx,m.x+15,my+16,3.4);ctx.fill();
+    });
+    /* 植物 */
+    for(var r3=0;r3<ROWS;r3++)for(var c3=0;c3<COLS;c3++){
+      var p=G.grid[r3][c3];if(!p)continue;
+      var pc=cellCenter(r3,c3),d=PLANTS[p.id];
+      ctx.fillStyle="rgba(0,0,0,.16)";ctx.beginPath();
+      ctx.ellipse(pc.x,pc.y+38,30,8,0,0,6.29);ctx.fill();
+      var grow=clamp(p.age*3.2,0.2,1),pop=1+Math.sin(clamp(p.age*3.2,0,1)*3.14)*0.14;
+      drawPlant(ctx,p.id,pc.x,pc.y+10,0.95*grow*pop,{time:t,phase:p.phase,recoil:p.recoil,
+        flash:p.flash,chompAnim:p.chompAnim,chewing:G.time<p.chewUntil,
+        armed:d.mine&&p.age>=d.armTime});
+      if(d.mine&&p.age<d.armTime){
+        ctx.fillStyle="rgba(0,0,0,.4)";rr(ctx,pc.x-24,pc.y+40,48,6,3);ctx.fill();
+        ctx.fillStyle="#ffc93c";rr(ctx,pc.x-24,pc.y+40,48*clamp(p.age/d.armTime,0,1),6,3);ctx.fill();
+      }
+      if(p.hp<p.maxHp&&!d.instant){
+        ctx.fillStyle="rgba(0,0,0,.4)";rr(ctx,pc.x-24,pc.y-52,48,6,3);ctx.fill();
+        ctx.fillStyle=p.hp/p.maxHp>0.4?"#8be04e":"#ff5a5f";
+        rr(ctx,pc.x-24,pc.y-52,48*clamp(p.hp/p.maxHp,0,1),6,3);ctx.fill();
+      }
+    }
+    /* 僵尸（按行从上到下画，近大远小感） */
+    var sorted=G.zombies.slice().sort(function(a,b){return a.row-b.row||b.x-a.x;});
+    sorted.forEach(function(z){
+      var zy=Y0+z.row*CH+CH/2+4;
+      ctx.fillStyle="rgba(0,0,0,.18)";ctx.beginPath();
+      ctx.ellipse(z.x,zy+56,28,8,0,0,6.29);ctx.fill();
+      drawZombie(ctx,z,z.x,zy,0.98,t);
+    });
+    /* 子弹 */
+    G.bullets.forEach(function(b){
+      if(b.fire){ctx.fillStyle="rgba(255,138,60,.4)";circle(ctx,b.x-8,b.y,10);ctx.fill();
+        ctx.fillStyle="#ff8a3c";circle(ctx,b.x,b.y,9);ctx.fill();
+        ctx.fillStyle="#ffdf6b";circle(ctx,b.x+2,b.y-2,4.6);ctx.fill();}
+      else if(b.ice){ctx.fillStyle="#7fd4f2";circle(ctx,b.x,b.y,9);ctx.fill();
+        ctx.fillStyle="#dff6ff";circle(ctx,b.x+2,b.y-3,4);ctx.fill();}
+      else{ctx.fillStyle="#57b93c";circle(ctx,b.x,b.y,9);ctx.fill();
+        ctx.fillStyle="#8be04e";circle(ctx,b.x+2,b.y-3,4);ctx.fill();}
+    });
+    /* 阳光 */
+    G.suns.forEach(function(s){
+      var pulse=1+Math.sin(s.t*5)*0.07;
+      ctx.fillStyle="rgba(255,217,77,.3)";circle(ctx,s.x,s.y,34*pulse);ctx.fill();
+      drawSunToken(ctx,s.x,s.y,24*pulse,s.spin);
+    });
+    /* 粒子与飘字 */
+    G.particles.forEach(function(pt){
+      ctx.globalAlpha=1-pt.t/pt.life;ctx.fillStyle=pt.color;
+      circle(ctx,pt.x,pt.y,pt.size*(1-pt.t/pt.life*0.5));ctx.fill();
+    });
+    ctx.globalAlpha=1;
+    G.floaters.forEach(function(f){
+      ctx.globalAlpha=1-f.t/f.life;ctx.font="bold "+f.size+"px sans-serif";
+      ctx.textAlign="center";ctx.lineWidth=4;ctx.strokeStyle="rgba(20,40,10,.75)";
+      ctx.strokeText(f.text,f.x,f.y);ctx.fillStyle=f.color;ctx.fillText(f.text,f.x,f.y);
+    });
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+}
+/* ---------- 顶部 UI ---------- */
+var cardEls={};
+function buildCards(){
+  var box=$("cards");box.innerHTML="";cardEls={};
+  G.available.forEach(function(id){
+    var d=PLANTS[id],btn=document.createElement("button");
+    btn.className="card";btn.dataset.id=id;
+    btn.innerHTML='<canvas width="120" height="86"></canvas><div class="cname">'+d.name+
+      '</div><div class="ccost">☀ '+d.cost+'</div><div class="cdMask"></div>';
+    var cv=btn.querySelector("canvas"),g=cv.getContext("2d");
+    drawPlant(g,id,60,52,0.82,{time:1.2,armed:true});
+    btn.addEventListener("pointerdown",function(e){onCardDown(e,id,btn);});
+    box.appendChild(btn);cardEls[id]=btn;
+  });
+  updateTopUI();
+}
+function updateTopUI(){
+  if(!G)return;
+  $("sunNum").textContent=Math.floor(G.sun);
+  G.available.forEach(function(id){
+    var el=cardEls[id];if(!el)return;
+    var d=PLANTS[id],remain=Math.max(0,(G.cooldowns[id]||0)-G.time);
+    el.querySelector(".cdMask").style.height=(remain/d.cd*100)+"%";
+    el.classList.toggle("cant",G.sun<d.cost||remain>0);
+    el.classList.toggle("sel",G.selected===id);
+  });
+  $("btnShovel").classList.toggle("sel",G.shovel);
+  $("btnSpeed").textContent=G.speed+"x";
+  if(G.mode==="adventure"){
+    $("progressBar").style.width=(G.total?clamp(G.killed/G.total*100,0,100):0)+"%";
+  }else{
+    $("levelName").textContent="生存 · 第 "+Math.max(1,G.wave)+" 波（最高 "+progress.bestWave+"）";
+    $("progressBar").style.width=(G.waveTotal?clamp((G.waveKilled||0)/G.waveTotal*100,0,100):0)+"%";
+  }
+}
+var toastTimer=null;
+function toast(msg,ms){
+  var el=$("toast");el.textContent=msg;el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(function(){el.classList.add("hidden");},ms||2400);
+}
+var bannerTimer=null;
+function showBanner(text){
+  var el=$("banner");el.textContent=text;el.style.opacity=1;
+  clearTimeout(bannerTimer);
+  bannerTimer=setTimeout(function(){el.style.opacity=0;},2100);
+}
+/* ---------- 输入：点选 + 拖放 ---------- */
+var drag=null;
+function onCardDown(e,id,btn){
+  e.preventDefault();audio();
+  if(!G||G.over||G.paused)return;
+  var d=PLANTS[id];
+  if(G.sun<d.cost){toast("阳光不够，需要 "+d.cost+" 阳光");SFX.error();return;}
+  if((G.cooldowns[id]||0)>G.time){toast(d.name+" 还在冷却中");SFX.error();return;}
+  G.selected=(G.selected===id&&!drag)?id:id;G.shovel=false;
+  drag={id:id,startX:e.clientX,startY:e.clientY,moved:false};
+  updateTopUI();
+}
+window.addEventListener("pointermove",function(e){
+  if(drag){
+    if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>14)drag.moved=true;
+    if(drag.moved){
+      var ghost=$("dragGhost");
+      if(ghost.style.display!=="block"){
+        ghost.style.display="block";
+        var g=ghost.getContext("2d");g.clearRect(0,0,144,144);
+        drawPlant(g,drag.id,72,86,1.15,{time:1.2,armed:true});
+      }
+      ghost.style.left=(e.clientX-36)+"px";ghost.style.top=(e.clientY-42)+"px";
+      if(G)G.hover=cellAt(toLogical(e));
+    }
+  }else if(G&&G.selected){
+    G.hover=cellAt(toLogical(e));
+  }
+},{passive:true});
+window.addEventListener("pointerup",function(e){
+  if(!drag)return;
+  var wasDrag=drag.moved,id=drag.id;drag=null;
+  $("dragGhost").style.display="none";
+  if(wasDrag&&G){
+    var cell=cellAt(toLogical(e));
+    if(cell&&tryPlant(id,cell.row,cell.col))G.selected=null;
+    G.hover=null;updateTopUI();
+  }
+});
+canvas.addEventListener("pointerdown",function(e){
+  e.preventDefault();audio();
+  if(!G||G.over||G.paused)return;
+  var p=toLogical(e);
+  /* 先点阳光 */
+  for(var i=G.suns.length-1;i>=0;i--){
+    var s=G.suns[i];
+    if(s.state!=="flying"&&Math.hypot(s.x-p.x,s.y-p.y)<44){collectSun(s);return;}
+  }
+  var cell=cellAt(p);if(!cell)return;
+  if(G.shovel){
+    if(G.grid[cell.row][cell.col]){
+      removePlant(cell.row,cell.col,false);SFX.plant();
+      toast("已铲掉植物");G.shovel=false;updateTopUI();
+    }else toast("这里没有植物");
+    return;
+  }
+  if(G.selected){
+    if(tryPlant(G.selected,cell.row,cell.col))G.selected=null;
+    updateTopUI();
+  }
+});
+canvas.addEventListener("contextmenu",function(e){e.preventDefault();});
+document.addEventListener("touchmove",function(e){
+  if(e.target===canvas||e.target.closest&&e.target.closest("#topbar"))e.preventDefault();
+},{passive:false});
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden&&G&&!G.over&&!G.paused){
+    G.paused=true;$("modalPause").classList.remove("hidden");
+  }
+});
+
+/* ---------- 主页 / 选关 / 图鉴 / 设置 ---------- */
+function goHome(){
+  G=null;
+  ["topbar","levelInfo","scrLevels","modalResult","modalPause"].forEach(function(id){$(id).classList.add("hidden");});
+  $("scrHome").classList.remove("hidden");
+}
+function buildLevels(){
+  var grid=$("levelGrid");grid.innerHTML="";
+  for(var lv=1;lv<=10;lv++){
+    (function(lv){
+      var btn=document.createElement("button");
+      var locked=lv>progress.unlocked,cleared=!!progress.cleared[lv];
+      btn.className="levelBtn"+(locked?" locked":"")+(cleared?" cleared":"");
+      var unlockName=UNLOCKS[lv]&&lv>1?("解锁 "+PLANTS[UNLOCKS[lv][0]].name):(lv===1?"向日葵+豌豆":"全部植物");
+      btn.innerHTML=(locked?"🔒 ":"")+"1-"+lv+"<small>"+(cleared?"已通关 ★":unlockName)+"</small>";
+      btn.addEventListener("click",function(){
+        if(locked){toast("先通关 1-"+(lv-1)+" 才能解锁这一关");SFX.error();return;}
+        audio();startGame("adventure",lv);
+      });
+      grid.appendChild(btn);
+    })(lv);
+  }
+}
+var almTab="plants";
+function buildAlmanac(){
+  var grid=$("almGrid");grid.innerHTML="";
+  document.querySelectorAll("#modalAlmanac .tabs button").forEach(function(b){
+    b.classList.toggle("on",b.dataset.tab===almTab);
+  });
+  function addCard(drawFn,name,desc,extra){
+    var div=document.createElement("div");div.className="almCard";
+    div.innerHTML='<canvas width="152" height="152"></canvas><div class="an">'+name+"</div>"+
+      (extra?'<div class="recipe">'+extra+"</div>":"")+'<div class="ad">'+desc+"</div>";
+    drawFn(div.querySelector("canvas").getContext("2d"));
+    grid.appendChild(div);
+  }
+  if(almTab==="plants"){
+    $("almHint").textContent="基础植物随冒险关卡逐步解锁。把一张卡种到已有植物上即可杂交（消耗所种卡的阳光）。";
+    BASE_ORDER.forEach(function(id){
+      var d=PLANTS[id];
+      addCard(function(g){drawPlant(g,id,76,92,1.05,{time:1.2,armed:true});},
+        d.name,"阳光 "+d.cost+" · 冷却 "+d.cd+"秒 · 生命 "+d.hp+"<br>"+d.desc);
+    });
+  }else if(almTab==="hybrids"){
+    $("almHint").textContent="共 "+Object.keys(RECIPES).length+" 种杂交配方。杂交消耗所种卡牌的阳光，杂交植物不能再次杂交；选中卡牌时，能杂交的格子会发光提示。";
+    Object.keys(RECIPES).forEach(function(k){
+      var hid=RECIPES[k],d=PLANTS[hid];
+      addCard(function(g){drawPlant(g,hid,76,92,1.05,{time:1.2,armed:true});},
+        d.name,"生命 "+d.hp+"<br>"+d.desc,"配方："+recipeText(hid));
+    });
+  }else{
+    $("almHint").textContent="僵尸图鉴：认清它们的特点，优先处理跑得快的。";
+    Object.keys(ZOMBIES).forEach(function(id){
+      var d=ZOMBIES[id];
+      addCard(function(g){
+        drawZombie(g,{type:id,hp:d.hp,maxHp:d.hp,walkPhase:1.2,paperHp:id==="newspaper"?160:0},82,88,1.0,1.2);
+      },d.name,"生命 "+d.hp+"<br>"+d.desc);
+    });
+  }
+}
+function syncSettingsUI(){
+  $("setSound").classList.toggle("on",settings.sound);
+  $("setAutoSun").classList.toggle("on",settings.autoSun);
+  $("setSpeed1").classList.toggle("on",settings.speed===1);
+  $("setSpeed2").classList.toggle("on",settings.speed===2);
+}
+function saveSettings(){saveJSON("pvzHybridSettings",settings);syncSettingsUI();
+  if(G){G.speed=settings.speed;updateTopUI();}}
+$("btnAdventure").addEventListener("click",function(){audio();buildLevels();
+  $("scrHome").classList.add("hidden");$("scrLevels").classList.remove("hidden");});
+$("btnLevelsBack").addEventListener("click",goHome);
+$("btnSurvival").addEventListener("click",function(){audio();startGame("survival",0);});
+$("btnAlmanac").addEventListener("click",function(){buildAlmanac();$("modalAlmanac").classList.remove("hidden");});
+$("btnAlmClose").addEventListener("click",function(){$("modalAlmanac").classList.add("hidden");});
+document.querySelectorAll("#modalAlmanac .tabs button").forEach(function(b){
+  b.addEventListener("click",function(){almTab=b.dataset.tab;buildAlmanac();});
+});
+$("btnSettings").addEventListener("click",function(){syncSettingsUI();$("modalSettings").classList.remove("hidden");});
+$("btnSetClose").addEventListener("click",function(){$("modalSettings").classList.add("hidden");});
+$("setSound").addEventListener("click",function(){settings.sound=!settings.sound;saveSettings();if(settings.sound)SFX.sun();});
+$("setAutoSun").addEventListener("click",function(){settings.autoSun=!settings.autoSun;saveSettings();});
+$("setSpeed1").addEventListener("click",function(){settings.speed=1;saveSettings();});
+$("setSpeed2").addEventListener("click",function(){settings.speed=2;saveSettings();});
+$("btnShovel").addEventListener("click",function(){
+  if(!G)return;G.shovel=!G.shovel;G.selected=null;
+  if(G.shovel)toast("铲子模式：点一株植物把它铲掉");updateTopUI();});
+$("btnSpeed").addEventListener("click",function(){
+  settings.speed=settings.speed===1?2:1;saveSettings();toast("游戏速度 "+settings.speed+"x");});
+$("btnPause").addEventListener("click",function(){
+  if(!G||G.over)return;G.paused=true;$("modalPause").classList.remove("hidden");});
+$("btnResume").addEventListener("click",function(){
+  if(G)G.paused=false;$("modalPause").classList.add("hidden");});
+$("btnRestart").addEventListener("click",function(){
+  if(G)startGame(G.mode,G.level);});
+$("btnPauseSettings").addEventListener("click",function(){
+  syncSettingsUI();$("modalSettings").classList.remove("hidden");});
+$("btnQuitHome").addEventListener("click",goHome);
+$("btnNext").addEventListener("click",function(){
+  if(G&&G.level<10)startGame("adventure",G.level+1);});
+$("btnReplay").addEventListener("click",function(){
+  if(G)startGame(G.mode,G.level);});
+$("btnResultHome").addEventListener("click",goHome);
+/* ---------- 反馈（沿用 winter 游戏货架其他游戏的方式） ---------- */
+function feedbackText(){
+  return "【植物大战僵尸杂交版反馈·"+$("fbType").value+"】"+
+    ($("fbName").value.trim()||"匿名")+"："+$("fbText").value.trim();
+}
+function copyText(text,msg){
+  function done(){toast(msg);}
+  if(navigator.clipboard&&navigator.clipboard.writeText)
+    navigator.clipboard.writeText(text).then(done,function(){fallback();});
+  else fallback();
+  function fallback(){
+    var ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);
+    ta.select();try{document.execCommand("copy");}catch(e){}
+    document.body.removeChild(ta);done();
+  }
+}
+$("btnFeedback").addEventListener("click",function(){$("modalFeedback").classList.remove("hidden");});
+$("fbClose").addEventListener("click",function(){$("modalFeedback").classList.add("hidden");});
+$("fbCopy").addEventListener("click",function(){
+  if(!$("fbText").value.trim()){toast("先写点内容吧");return;}
+  copyText(feedbackText(),"反馈已复制，发到群里也可以");});
+$("fbSend").addEventListener("click",function(){
+  if(!$("fbText").value.trim()){toast("先写点内容吧");return;}
+  var payload=JSON.stringify({game:"pvz-hybrid",type:$("fbType").value,
+    name:$("fbName").value.trim()||"匿名",text:$("fbText").value.trim(),ts:Date.now()});
+  if(typeof mqtt==="undefined"){copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");return;}
+  var done=false;
+  try{
+    var client=mqtt.connect("wss://broker.emqx.io:8084/mqtt",{connectTimeout:4000,reconnectPeriod:0});
+    var timer=setTimeout(function(){if(!done){done=true;try{client.end(true);}catch(e){}
+      copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");}},4500);
+    client.on("connect",function(){
+      client.publish("winter/feedback/pvz-hybrid",payload,{qos:0},function(){
+        if(done)return;done=true;clearTimeout(timer);
+        try{client.end(true);}catch(e){}
+        toast("反馈已提交，谢谢！");$("fbText").value="";
+        $("modalFeedback").classList.add("hidden");
+      });
+    });
+    client.on("error",function(){
+      if(done)return;done=true;clearTimeout(timer);try{client.end(true);}catch(e){}
+      copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");
+    });
+  }catch(e){copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");}
+});
+/* ---------- 主循环 ---------- */
+var lastTs=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  var dt=Math.min(0.05,(ts-lastTs)/1000||0.016);lastTs=ts;
+  if(G&&!G.paused&&!G.over)update(dt*G.speed);
+  render();
+}
+fitCanvas();syncSettingsUI();goHome();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
