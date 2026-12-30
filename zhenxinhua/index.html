@@ -11,9 +11,8 @@
 <meta property="og:image" content="https://winterendin.github.io/winterdz/zhenxinhua/cover.jpg">
 <meta property="og:url" content="https://winterendin.github.io/winterdz/zhenxinhua/">
 <meta property="og:type" content="website">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<!-- MQTT 联机组件改为首屏渲染后异步加载，CDN 慢/挂不再白屏 -->
 <style>
 :root{
 --bg:#fdf3e7; --card:#ffffff; --ink:#33241f; --sub:#8a6f63; --line:#f0ddc8;
@@ -359,6 +358,17 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 
 <div class="toast hidden" id="toast"></div>
 <script>
+window.__zxhBooted=false;
+window.addEventListener("error",function(){if(!window.__zxhBooted)window.__zxhBootFail&&window.__zxhBootFail();});
+window.__zxhBootFail=function(){
+if(window.__zxhBooted||document.getElementById("boot-fail"))return;
+var d=document.createElement("div");d.id="boot-fail";
+d.style.cssText="position:fixed;left:14px;right:14px;bottom:18px;z-index:99;background:#fff;color:#33241f;border:2px solid #33241f;border-radius:14px;padding:14px;font-weight:700;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.35)";
+d.innerHTML='页面加载有点问题，点下面重新加载试试<br><button style="margin-top:10px;padding:10px 22px;border-radius:12px;border:2px solid #33241f;background:#ff5a5f;color:#fff;font-weight:800;font-size:16px" onclick="location.replace(location.pathname+'?r='+Date.now())">重新加载</button>';
+document.body.appendChild(d);};
+setTimeout(function(){if(!window.__zxhBooted)window.__zxhBootFail();},6000);
+</script>
+<script>
 /* ================= 题库（轻松 / 朋友 / 刺激） ================= */
 var TRUTH={
 easy:[
@@ -510,6 +520,7 @@ seq:0,lastSeq:0,kicked:{},kickedIds:{}};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[];
+var handledReq={},pendingReqKey="",inNextRound=false;
 function uid(){return S.meId+"-"+(++msgCounter)+"-"+Math.random().toString(36).slice(2,7);}
 function me(){return S.players.filter(function(p){return p.id===S.meId;})[0];}
 function playerById(id){return S.players.filter(function(p){return p.id===id;})[0];}
@@ -546,8 +557,36 @@ var confirmCb=null;
 var OFFLINE_MS=40000, HEARTBEAT_MS=5000;
 function topic(){return "winter/zhenxinhua/"+S.room+"/msg";}
 function anyConnected(){return clients.some(function(c){return c.connected;});}
+var mqttLoading=false,mqttWaiters=[],mqttRetryAt=0;
+var MQTT_CDNS=["https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js",
+"https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js",
+"https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"];
+function loadMqtt(done){
+if(typeof mqtt!=="undefined"){if(done)done();return;}
+if(done)mqttWaiters.push(done);
+if(mqttLoading)return;
+mqttLoading=true;
+var i=0;
+function failAll(){
+mqttLoading=false;mqttWaiters=[];
+var el=$("home-net");if(el)el.textContent="联机组件加载慢，正在自动重试…单机练习可直接玩";
+if(S.phase!=="home")toast("联机组件加载慢，正在自动重试，别关页面",4000);
+setTimeout(function(){if(typeof mqtt==="undefined")loadMqtt(function(){if(S.mode==="online"&&S.room)connectBrokers();});},12000);
+}
+function tryNext(){
+if(typeof mqtt!=="undefined"){mqttLoading=false;var w=mqttWaiters;mqttWaiters=[];w.forEach(function(f){f();});return;}
+if(i>=MQTT_CDNS.length){failAll();return;}
+var sc=document.createElement("script");sc.src=MQTT_CDNS[i++];sc.async=true;
+var settled=false;
+var timer=setTimeout(function(){if(settled)return;settled=true;tryNext();},8000);
+sc.onload=function(){if(settled)return;settled=true;clearTimeout(timer);tryNext();};
+sc.onerror=function(){if(settled)return;settled=true;clearTimeout(timer);tryNext();};
+document.head.appendChild(sc);
+}
+tryNext();
+}
 function connectBrokers(){
-if(typeof mqtt==="undefined"){setTimeout(connectBrokers,1200);return;}
+if(typeof mqtt==="undefined"){loadMqtt(connectBrokers);return;}
 [0,1].forEach(function(i){addClient(i);});
 setTimeout(function(){if(!anyConnected()&&S.phase!=="home")addClient(2);},9000);
 }
@@ -688,9 +727,16 @@ if(m.type==="chooseType"){hostChooseType(p,m.choice);return;}
 if(m.type==="swap"){hostSwap(p);return;}
 if(m.type==="done"){hostDone(p);return;}
 if(m.type==="skip"){hostSkip(p);return;}
-if(m.type==="nextReq"){if(S.phase==="roundEnd")hostNextRound();return;}
-if(m.type==="backLobby"){if(S.phase==="finished")hostBackToLobby();return;}
-if(m.type==="againReq"){if(S.phase==="finished")hostStartGame();return;}
+if(m.type==="nextReq"||m.type==="backLobby"||m.type==="againReq"){
+/* 局次/轮次校验：延迟到达的旧请求不能误触发新一局/新一轮（旧版客户端无此字段则兼容放行，仍受阶段校验） */
+if(m.forGameId!=null&&Number(m.forGameId)!==S.gameId)return;
+if(m.type==="nextReq"&&m.forRound!=null&&Number(m.forRound)!==S.round)return;
+var rk=m.from+"|"+m.type+"|"+(m.forGameId==null?"":m.forGameId)+"|"+(m.forRound==null?"":m.forRound);
+if(handledReq[rk])return;
+if(m.type==="nextReq"&&S.phase==="roundEnd"){handledReq[rk]=1;hostNextRound();}
+else if(m.type==="backLobby"&&S.phase==="finished"){handledReq[rk]=1;hostBackToLobby();}
+else if(m.type==="againReq"&&S.phase==="finished"){handledReq[rk]=1;hostStartGame();}
+return;}
 if(m.type==="leave"){
 p.online=false;
 if(S.phase==="lobby")S.players=S.players.filter(function(x){return x.id!==p.id;});
@@ -783,6 +829,7 @@ S.spinEndsAt=num(st.spinEndsAt,0,9999999999999);
 S.endsAt=num(st.endsAt,0,9999999999999);
 S.duration=num(st.duration,0,600);
 S.joined=true;
+if(S.phase!=="finished"&&S.phase!=="roundEnd")pendingReqKey="";
 renderAll();
 }
 
@@ -812,17 +859,24 @@ broadcastState();renderAll();
 }
 function activePlayers(){return S.players.filter(function(p){return p.online||p.bot;});}
 function hostStartGame(){
+/* 幂等：只允许在大厅/结算时开局，连点、并发请求、延迟请求都只开一局 */
+if(S.phase!=="lobby"&&S.phase!=="finished")return;
 /* 离线玩家保留座位，回来后下一轮就能继续参与；只要求至少 2 人在线 */
 if(activePlayers().length<2){toast("至少 2 个人在线才能开始");hostBackToLobby();return;}
 if(S.phase==="finished"){S.kicked={};S.kickedIds={};}
 S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
 S.players.forEach(function(p){p.picked=0;p.done=0;p.skips=0;});
-S.round=0;S.gameId++;S.used={truth:[],dare:[]};S.lastId=null;S.rotateIdx=-1;
+S.round=0;S.gameId++;handledReq={};pendingReqKey="";S.used={truth:[],dare:[]};S.lastId=null;S.rotateIdx=-1;
 S.messages=[];renderMessages(true);
 sysMsg("游戏开始！转盘转起来 🎡","good");
 hostNextRound();
 }
 function hostNextRound(){
+if(inNextRound)return;
+inNextRound=true;
+try{hostNextRoundInner();}finally{inNextRound=false;}
+}
+function hostNextRoundInner(){
 clearBotTimers();
 S.round++;S.choice=null;S.card=null;S.swapUsed=false;S.likes=0;
 S.penalty=null;S.note="";S.endsAt=0;S.duration=0;
@@ -922,7 +976,7 @@ broadcastState();renderAll();
 function clientBackToLobby(){
 S.localLobby=true;S.phase="lobby";
 $("modal-result").classList.add("hidden");renderResult._key="";
-publishAction({type:"backLobby"});
+publishAction({type:"backLobby",forGameId:S.gameId});
 renderAll();
 }
 
@@ -1273,12 +1327,22 @@ var btns=$("result-btns");btns.innerHTML="";
 var again=document.createElement("button");
 again.className="btn-main";again.style.width="auto";again.textContent="再来一局";
 again.onclick=function(){
-if(S.isHost)hostStartGame();
-else{publishAction({type:"againReq"});toast("已请房主再来一局…");}
+var key="again:"+S.gameId;
+if(pendingReqKey===key)return;
+pendingReqKey=key;again.disabled=true;back.disabled=true;
+again.textContent="正在开新局…";
+if(S.isHost){hostStartGame();}
+else{publishAction({type:"againReq",forGameId:S.gameId});toast("已请房主再来一局…");
+var gid=S.gameId;setTimeout(function(){
+if(S.phase==="finished"&&S.gameId===gid){pendingReqKey="";renderResult._key="";renderResult();}
+},5000);}
 };
 var back=document.createElement("button");
 back.className="btn-ghost";back.textContent="返回大厅";
 back.onclick=function(){
+var key="back:"+S.gameId;
+if(pendingReqKey===key)return;
+pendingReqKey=key;again.disabled=true;back.disabled=true;
 if(S.isHost)hostBackToLobby();else clientBackToLobby();
 };
 btns.appendChild(again);btns.appendChild(back);
@@ -1378,8 +1442,20 @@ if(S.isHost){var p=me();if(p)hostSkip(p);return;}
 publishAction({type:"skip"});toast("已跳过，惩罚马上公布…");
 }
 function doNext(){
+if(S.phase!=="roundEnd")return;
+var key="next:"+S.gameId+":"+S.round;
+if(pendingReqKey===key)return;
+pendingReqKey=key;
+var b=$("btn-next");if(b){b.disabled=true;b.textContent="进入下一轮…";}
 if(S.isHost){hostNextRound();return;}
-publishAction({type:"nextReq"});toast("已请房主进入下一轮…");
+publishAction({type:"nextReq",forGameId:S.gameId,forRound:S.round});
+toast("已请房主进入下一轮…");
+var gid=S.gameId,rd=S.round;
+setTimeout(function(){
+if(S.phase==="roundEnd"&&S.gameId===gid&&S.round===rd){
+pendingReqKey="";var bb=$("btn-next");
+if(bb){bb.disabled=false;bb.textContent="🎡 下一轮";}}
+},5000);
 }
 function doFinish(){
 if(S.isHost){hostEndGame();return;}
@@ -1491,7 +1567,7 @@ b.onclick=function(){if(!S.isHost)return;S.settings.pick=b.dataset.v;broadcastSt
 document.querySelectorAll("#seg-time button").forEach(function(b){
 b.onclick=function(){if(!S.isHost)return;S.settings.time=+b.dataset.v;broadcastState();renderAll();};
 });
-$("btn-start").onclick=function(){if(S.isHost)hostStartGame();};
+$("btn-start").onclick=function(){if(!S.isHost||S.phase!=="lobby")return;$("btn-start").disabled=true;hostStartGame();};
 function goHome(msg){
 clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
 clients=[];outQueue=[];seenIds={};clearBotTimers();
@@ -1587,6 +1663,10 @@ $("modal-feedback").classList.add("hidden");
 };
 
 renderAll();
+window.__zxhBooted=true;
+var bf=document.getElementById("boot-fail");if(bf&&bf.parentNode)bf.parentNode.removeChild(bf);
+window.addEventListener("unhandledrejection",function(){});
+setTimeout(function(){loadMqtt(null);},400);
 </script>
 </body>
 </html>

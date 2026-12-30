@@ -433,7 +433,32 @@ details.rules ul{padding-left:20px;margin:8px 0}
     未经许可不得复制、改作或用于商业用途。欢迎分享给朋友一起在群聊里开局玩；房间号只发给一起玩的朋友。
   </footer>
 </div>
+<div id="boot-error" hidden style="position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:80;background:#fff8e6;color:#3a2a05;border:1.5px solid #c99a2e;border-radius:14px;padding:13px 15px;box-shadow:0 8px 24px rgba(0,0,0,.3);line-height:1.6">
+  <b>页面没完全加载好。</b>可能是网络或旧缓存问题，点下面重新加载（会绕过旧缓存）；还不行就换个网络再试。
+  <br><button type="button" id="boot-retry" style="margin-top:9px;min-height:44px;border:0;border-radius:11px;padding:10px 18px;background:#1d6b4a;color:#fff;font-weight:700">重新加载</button>
+</div>
 <div id="toast" role="status"></div>
+<script>
+/* 首屏兜底：首页是静态 HTML，不等网络/MQTT 就能显示；这里只在主脚本没跑完
+   （旧缓存截断、微信 webview 兼容等）时给出可重试提示，不遮挡正常游戏。 */
+(function(){
+  window.__hupaiBooted = false;
+  function showBootError(){
+    var el = document.getElementById("boot-error");
+    if (el) el.hidden = false;
+  }
+  window.__hupaiShowBootError = showBootError;
+  window.addEventListener("error", function(){ if (!window.__hupaiBooted) showBootError(); }, true);
+  var btn = document.getElementById("boot-retry");
+  if (btn) btn.onclick = function(){
+    try {
+      var u = location.href.split("#")[0].split("?")[0];
+      location.replace(u + "?v=" + Date.now());
+    } catch(e){ location.reload(); }
+  };
+  setTimeout(function(){ if (!window.__hupaiBooted) showBootError(); }, 8000);
+})();
+</script>
 <script>
 "use strict";
 function $(id){ return document.getElementById(id); }
@@ -1406,7 +1431,7 @@ function publicView(H, room){
   return {
     t: "state", room: room, seq: H.seq, ts: Date.now(), lastEid: H.lastEid,
     ackedEids: (H.ackedEids || []).slice(-12),
-    phase: H.phase, round: H.round, direction: H.direction,
+    phase: H.phase, round: H.round, startReqId: H._startReqId || null, direction: H.direction,
     unusedCount: H.unusedCount || 0,
     firstId: H.firstId || null, firstLeadPending: !!H.firstLeadPending,
     order: H.order.slice(),
@@ -2292,6 +2317,15 @@ function handleDownMessage(payload, conn){
     O.myHand = [];
   }
   if (st.seq) O.lastSeq = st.seq;
+  /* 跨局清理：新一局/回大厅到达时清掉上一局的待确认动作与选牌，
+     结算面板随 phase 变化关闭，不会卡住或误判掉线 */
+  var prevView = O.view;
+  if (prevView && (st.round !== prevView.round ||
+      (prevView.phase === "end" && st.phase !== "end"))){
+    if (O.pending && O.pending.timer) clearTimeout(O.pending.timer);
+    O.pending = null; O.selected = {}; O.claimSel = null; O.diceRolling = false;
+    O._panelSig = null;
+  }
   O.lastStateTs = st.ts || Date.now();
   noteHostAlive();
   mergeLogInto(O, st);
@@ -2770,10 +2804,24 @@ function aiDecide(H, id){
 /* ---------- 房主控制 ---------- */
 function hostStartRound(){
   if (!O || !O.host) return;
-  var seated = O.host.players.filter(function(p){ return p.connected || p.isAI; });
+  var H = O.host;
+  /* 幂等：结算/大厅里连点或多人同时催开局，只允许房主从 lobby/end 开一局。
+     第一点击后 phase 立刻变 dice，后续重复点击（同一局次请求）直接忽略，
+     不会重复洗牌发牌、不会把已入座的人刷掉线。请求带局次+ID 便于对账。 */
+  if (H.phase !== "lobby" && H.phase !== "end") return;
+  var reqKey = H.round + "|" + H.phase;
+  var now = Date.now();
+  if (O._roundTransition && O._roundTransition.key === reqKey &&
+      now - O._roundTransition.at < 3000) return;
+  if (O._roundTransition && now - O._roundTransition.at < 800){
+    toast("正在开新一局，请稍等一下"); return;
+  }
+  var seated = H.players.filter(function(p){ return p.connected || p.isAI; });
   if (seated.length < 2){ toast("至少 2 人才能开局（掉线的人不发牌，房主可先踢出）"); return; }
+  O._roundTransition = { key: reqKey, id: randId(), at: now, fromRound: H.round };
+  H._startReqId = O._roundTransition.id;
   if (O.revealTimer) clearTimeout(O.revealTimer);
-  startRound(O.host);
+  startRound(H);
   pruneKicked(O.host);
   O.selected = {}; O.claimSel = null;
   publishState();
@@ -2781,6 +2829,13 @@ function hostStartRound(){
 function hostBackToLobby(){
   if (!O || !O.host) return;
   var H = O.host;
+  /* 与开局共用转换锁：连点「回到大厅」或与「下一轮」几乎同时点，只执行一次 */
+  if (H.phase === "lobby") return;
+  var now = Date.now();
+  if (O._roundTransition && now - O._roundTransition.at < 800){
+    toast("正在切换，请稍等一下"); return;
+  }
+  O._roundTransition = { key: H.round + "|lobby", id: randId(), at: now, fromRound: H.round };
   if (O.revealTimer) clearTimeout(O.revealTimer);
   H.phase = "lobby"; H.order = []; H.turnId = null; H.claimRank = null;
   H.pile = []; H.pileCount = 0; H.lastPlay = null; H.passers = [];
@@ -3137,7 +3192,7 @@ function bindHostControls(){
   if (skip) skip.onclick = function(){
     if (hostSkipCurrent(O.host)) afterAuthoritativeChange();
   };
-  if (lobby) lobby.onclick = function(){ hostBackToLobby(); };
+  if (lobby) lobby.onclick = function(){ lobby.disabled = true; hostBackToLobby(); };
   bindKickButtons();
 }
 function renderPanel(view){
@@ -3208,7 +3263,7 @@ function renderPanel(view){
     html += "</section>";
     panel.innerHTML = html;
     var sb = $("start-btn");
-    if (sb) sb.onclick = hostStartRound;
+    if (sb) sb.onclick = function(){ sb.disabled = true; sb.textContent = "正在开局…"; hostStartRound(); };
     bindKickButtons();
     return;
   }
@@ -3305,8 +3360,8 @@ function renderPanel(view){
     html += "</section>";
     panel.innerHTML = html;
     var nr = $("next-round-btn"), el2 = $("end-lobby-btn");
-    if (nr) nr.onclick = hostStartRound;
-    if (el2) el2.onclick = hostBackToLobby;
+    if (nr) nr.onclick = function(){ nr.disabled = true; nr.textContent = "正在开新一局…"; if (el2) el2.disabled = true; hostStartRound(); };
+    if (el2) el2.onclick = function(){ el2.disabled = true; if (nr) nr.disabled = true; hostBackToLobby(); };
     bindKickButtons();
     return;
   }
@@ -3469,6 +3524,14 @@ function renderHand(view){
   });
 }
 function render(){
+  if (!O) return;
+  try { renderInner(); } catch(e){
+    /* 单次渲染异常不白屏：清面板签名，下一次状态到达可重渲染；首屏未就绪才弹兜底 */
+    if (O) O._panelSig = null;
+    if (!window.__hupaiBooted && window.__hupaiShowBootError) window.__hupaiShowBootError();
+  }
+}
+function renderInner(){
   if (!O) return;
   $("room-code").innerHTML = O.mode === "ai" ? "单机练习" :
     "房间 <span>" + esc(O.room) + "</span>";
@@ -3794,6 +3857,7 @@ $("fb-submit").onclick = function(){
     toast("反馈提交失败，可复制后发到群里");
   });
 };
+window.__hupaiBooted = true;
 setTimeout(function(){ getKeys(); }, 400);
 </script>
 </body>

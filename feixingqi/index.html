@@ -12,7 +12,19 @@
 <meta property="og:url" content="https://winterendin.github.io/winterdz/feixingqi/">
 <meta property="og:type" content="website">
 <link rel="icon" href="data:,">
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<script async src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.async=true;s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<script>
+/* 启动兜底：首屏是静态 HTML，不依赖网络即可显示；主脚本若报错/被旧缓存卡住，给出可恢复提示而不是白屏 */
+window.__fxqReady=false;
+window.__fxqBootTip=function(){
+if(window.__fxqReady||document.getElementById("fxq-boot-tip"))return;
+var d=document.createElement("div");d.id="fxq-boot-tip";
+d.style.cssText="position:fixed;left:12px;right:12px;bottom:16px;z-index:999;background:#123f6e;color:#f4f9ff;border:1px solid #ffc93c;border-radius:14px;padding:14px;font-size:15px;line-height:1.6;text-align:center";
+d.innerHTML="页面好像没加载完整，可能是网络慢或旧缓存。<br><button type='button' style='margin-top:8px;min-height:44px;padding:10px 22px;border:none;border-radius:12px;background:#ffc93c;color:#4a3200;font-weight:800;font-size:16px' onclick='location.reload()'>重新加载</button>";
+(document.body||document.documentElement).appendChild(d);};
+window.addEventListener("error",function(){if(!window.__fxqReady)setTimeout(window.__fxqBootTip,300);});
+setTimeout(window.__fxqBootTip,9000);
+</script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#0a2a4d;--bg2:#0f3a66;--card:#123f6e;--card2:#17497c;--line:#2a639c;--txt:#f4f9ff;--dim:#b8d2ea;--gold:#ffc93c;--good:#35c48d;--red:#ff5a5f}
@@ -345,6 +357,7 @@ messages:[],joined:false,lastHostAt:0,stateSeq:0,spectators:[],kickedIds:{},kick
 S=newState();
 var msgCounter=0,seenIds={},pendingActions={},resultShownFor=-1,lastStateSig="";
 var botCountChoice=3,botMoveTimer=null,pendingKind="",soundOn=true;
+var startConsumedFor=-999; /* 幂等：某一局次的结算只允许被消费一次（再来一局/回大厅二选一，先到者生效） */
 var lastStateSeq=-1,lastAnyMsgAt=Date.now(),lastStateAt=Date.now(),lastConnectedAt=Date.now(),lastRebuildAt=0,lastSyncReqAt=0,wasSeated=false,wasSpectator=false,pendingKickId=null,tickCount=0;
 var OFFLINE_MS=45000; /* 假掉线防抖：心跳6s，连续约7次无响应(45s)才判离线 */
 /* 显示层（动画用，与逻辑状态分离） */
@@ -607,7 +620,7 @@ publish({type:"ack",to:m.from,aid:m.id},false);
 if(m.type==="roll")hostRoll(m.from);
 else if(m.type==="move")hostMove(m.from,Number(m.planeIdx));
 else if(m.type==="skip")hostSkip(m.from);
-else if(S.phase==="finished")hostToLobby();
+else if(S.phase==="finished"&&(m.gameId==null||m.gameId===S.gameId))hostToLobby(); /* 局次对不上=已开新局，旧请求丢弃，不打断新局 */
 return;}}
 function handleClientNet(m){
 if(m.type==="kicked"){
@@ -629,6 +642,8 @@ lastStateSig=sig;
 "sixStreak","movable","lastEvent","eventSeq","lastResult","stats"].forEach(function(k){S[k]=st[k];});
 if(!S.spectators)S.spectators=[];
 pendingKind="";
+Object.keys(pendingActions).forEach(function(id){var pa=pendingActions[id];
+if(pa.obj&&pa.obj.type==="toLobby"&&(S.phase!=="finished"||pa.obj.gameId!==S.gameId))delete pendingActions[id];});
 var seated=!!me(),spectating=!!spectatorById(S.meId);
 if(seated)wasSeated=true;
 if(spectating)wasSpectator=true;
@@ -678,6 +693,8 @@ S.players.push(np);promoted.push(sp.name);}
 S.spectators=S.spectators.filter(function(sp){return sp.online;});
 return promoted;}
 function hostStartGame(){
+if(S.phase==="playing")return false; /* 已开局：连点/并发的重复开局请求直接忽略，只开一局 */
+if(S.phase==="finished"&&startConsumedFor===S.gameId)return false; /* 本局结算已被消费 */
 var promoted=promoteSpectators();
 if(S.players.length<2||S.players.length>4){if(promoted.length){broadcastState();renderAll();}return;}
 clearTimeout(botMoveTimer);
@@ -689,6 +706,7 @@ S.players.forEach(function(p){S.planes[p.id]=[-1,-1,-1,-1];});
 S.rankings=[];S.dice=0;S.sixStreak=0;S.sub="roll";S.movable=[];S.lastResult=null;
 S.turnIdx=(S.gameId-1)%n;
 S.phase="playing";
+startConsumedFor=S.gameId-1; /* 标记上一局结算已消费，迟到的回大厅/再来一局请求不再生效 */
 resultShownFor=-1;pendingKind="";
 nextEvent({kind:"start",msg:"起飞！"+S.players.map(function(p){
 return colorOf(p).name+" "+p.name;}).join(" · ")});
@@ -778,6 +796,9 @@ sysMsg(cur.name+" 离线，跳过这一回合");
 advanceTurn();
 broadcastState();processEvent(S.lastEvent);renderAll();scheduleBot();}
 function hostToLobby(){
+if(S.phase==="lobby"||S.phase==="home")return false; /* 已回大厅：重复请求忽略 */
+if(S.phase==="finished"&&startConsumedFor===S.gameId)return false;
+if(S.phase==="finished")startConsumedFor=S.gameId;
 clearTimeout(botMoveTimer);
 S.phase="lobby";S.planes={};S.rankings=[];S.dice=0;S.sixStreak=0;
 S.sub="roll";S.movable=[];S.lastResult=null;
@@ -1123,6 +1144,7 @@ $("screen-"+n).classList.toggle("hidden",n!==name);});}
 var lastPhaseShown="home";
 function renderAll(){
 updateNet();
+if(S.phase!=="finished"){var mr=$("modal-result");if(mr)mr.classList.add("hidden");}
 if(S.phase!==lastPhaseShown){lastPhaseShown=S.phase;window.scrollTo(0,0);}
 if(S.phase==="home"){showScreen("home");return;}
 if(S.phase==="lobby"){showScreen("lobby");renderLobby();return;}
@@ -1242,7 +1264,8 @@ $("result-stats").innerHTML=
 "<div><div class='n'>"+S.stats.games+"</div><div class='t'>总局数</div></div>"+
 "<div><div class='n'>"+(myp?myp.wins:0)+"</div><div class='t'>我的第一名</div></div>"+
 "<div><div class='n'>"+(myp?myp.score:0)+"</div><div class='t'>我的积分</div></div>";
-$("btn-rematch").classList.toggle("hidden",!S.isHost);
+var rb=$("btn-rematch");rb.disabled=false;rb.textContent="再来一局";$("btn-result-lobby").disabled=false;
+rb.classList.toggle("hidden",!S.isHost);
 $("rematch-wait").classList.toggle("hidden",S.isHost);
 $("modal-result").classList.remove("hidden");}
 
@@ -1307,7 +1330,7 @@ clearTimeout(botMoveTimer);
 var keepId=S.meId,keepName=S.meName;
 S=newState();S.meId=keepId;S.meName=keepName;
 S.mode=mode;S.room=room;S.isHost=isHost;S.phase="lobby";
-seenIds={};pendingActions={};resultShownFor=-1;lastStateSig="";pendingKind="";
+seenIds={};pendingActions={};resultShownFor=-1;lastStateSig="";pendingKind="";startConsumedFor=-999;
 lastStateSeq=-1;lastStateAt=Date.now();lastAnyMsgAt=Date.now();lastConnectedAt=Date.now();
 wasSeated=false;wasSpectator=false;pendingKickId=null;
 dispPlanes=null;animQueue=[];animating=false;lastAnimSeq=0;}
@@ -1392,11 +1415,13 @@ $("btn-sound").addEventListener("click",function(){
 soundOn=!soundOn;renderControls();
 toast(soundOn?"音效已开":"音效已关");});
 $("btn-rematch").addEventListener("click",function(){
+if(this.disabled)return;this.disabled=true;this.textContent="正在开新局…";$("btn-result-lobby").disabled=true;
 $("modal-result").classList.add("hidden");
 if(S.isHost)hostStartGame();});
 $("btn-result-lobby").addEventListener("click",function(){
+if(this.disabled)return;this.disabled=true;$("btn-rematch").disabled=true;
 $("modal-result").classList.add("hidden");
-if(S.isHost)hostToLobby();else act({type:"toLobby"});});
+if(S.isHost)hostToLobby();else act({type:"toLobby",gameId:S.gameId});});
 $("btn-result-close").addEventListener("click",function(){
 $("modal-result").classList.add("hidden");});
 document.querySelectorAll("[data-emoji-row]").forEach(function(row){
@@ -1434,6 +1459,7 @@ try{c.client.publish("winter/feedback/feixingqi",payload,{qos:0});sent=true;}cat
 if(sent){toast("反馈已提交，谢谢！");$("fb-text").value="";closeFeedback();}
 else copyText(feedbackText(),"当前没连上，已复制反馈，发到群里也可以");});
 renderAll();renderMessages();
+window.__fxqReady=true;var bt=document.getElementById("fxq-boot-tip");if(bt)bt.remove();
 </script>
 </body>
 </html>

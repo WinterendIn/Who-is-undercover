@@ -252,10 +252,52 @@ footer.creator{color:var(--sub);font-size:12.5px;line-height:1.8;text-align:cent
 .ai-count button{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:var(--card2);font-size:22px;font-weight:800}
 .ai-count .n{font-size:22px;font-weight:900;min-width:34px;text-align:center}
 @media (max-width:420px){ .range-big{font-size:44px} .bomb-ball{width:74px;height:74px;font-size:34px} }
+#boot-fallback{display:none;background:#fff3e0;border:1px solid #f0b429;color:#5b4300;
+  border-radius:12px;padding:14px;margin:0 0 14px;font-size:14px;line-height:1.6}
+#boot-fallback.show{display:block}
+#boot-fallback button{margin-top:8px;padding:10px 22px;border:0;border-radius:10px;
+  background:#e63b2e;color:#fff;font-weight:800;cursor:pointer}
 </style>
+<script>
+/* 首屏兜底：首页是静态 HTML，不依赖网络/CDN/MQTT 即可见。
+   若主脚本因旧 webview 兼容/缓存损坏等原因没跑起来，6 秒后或
+   出错时显示可重试提示，而不是白屏/按钮全无反应。 */
+window.__szzdReady = false;
+window.__szzdBootFail = function(){
+  if (window.__szzdReady) return;
+  var el = document.getElementById("boot-fallback");
+  if (el) el.classList.add("show");
+};
+window.addEventListener("error", function(e){
+  if (!window.__szzdReady){ window.__szzdBootFail(); return; }
+  /* 已进游戏后的偶发错误不白屏：页面保持现状，提示可刷新重进 */
+  try {
+    var t = document.getElementById("toast");
+    if (t && Date.now() - (window.__szzdErrToastAt||0) > 8000){
+      window.__szzdErrToastAt = Date.now();
+      t.textContent = "页面出了点小问题，如卡住请刷新后凭房间号重新加入";
+      t.classList.add("show");
+      setTimeout(function(){ t.classList.remove("show"); }, 3000);
+    }
+  } catch(_){}
+}, true);
+window.__szzdBootTimer = setTimeout(window.__szzdBootFail, 6000);
+function szzdReloadFresh(){
+  try {
+    var u = location.pathname + "?v=" + Date.now();
+    location.replace(u);
+  } catch(e){ location.reload(); }
+}
+</script>
 </head>
 <body>
 <div class="wrap">
+  <div id="boot-fallback" role="alert">
+    页面没完全加载好（可能是网络或缓存问题）。<br>
+    请点下面按钮重新加载；还不行就关掉页面、重新从群聊卡片点进来。
+    <br><button type="button" onclick="szzdReloadFresh()">重新加载</button>
+  </div>
+  <noscript><div style="background:#fff3e0;border:1px solid #f0b429;border-radius:12px;padding:14px;margin-bottom:14px">这个游戏需要开启 JavaScript 才能玩，请在微信里直接打开本页面。</div></noscript>
   <div class="brand">
     <div class="bomb-ico" aria-hidden="true">💣</div>
     <div>
@@ -458,8 +500,14 @@ function MiniMQTT(url, clientId, will) {
   this._watchdog = null;
   this.onConnect = null;
 }
+function utf8Bytes(s) {
+  if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
+  var esc = unescape(encodeURIComponent(String(s))), out = new Uint8Array(esc.length);
+  for (var i = 0; i < esc.length; i++) out[i] = esc.charCodeAt(i) & 255;
+  return out;
+}
 MiniMQTT.prototype._encStr = function (s) {
-  var b = new TextEncoder().encode(s);
+  var b = utf8Bytes(s);
   var out = new Uint8Array(2 + b.length);
   out[0] = (b.length >> 8) & 255; out[1] = b.length & 255;
   out.set(b, 2);
@@ -727,7 +775,7 @@ MiniMQTT.prototype.publish = function (topic, payload, opts) {
     pid = this._nextPid();
     parts.push(new Uint8Array([(pid >> 8) & 255, pid & 255]));
   }
-  parts.push(new TextEncoder().encode(payload));
+  parts.push(utf8Bytes(payload));
   var bytes = this._packet(header, this._concat(parts));
   /* opts.onAck(ok)：QoS 1 时服务器确认送达回调 true，连接断开回调 false。
      返回 packetId，调用方超时后可自行撤销等待。 */
@@ -944,9 +992,21 @@ function hostPublish(forceFull){
       { qos: 1, retain: true, coalesce: "down" });
   });
 }
-function startRound(host){
+/* 开局幂等：请求必须带「期望局号」expectRound（点按钮时看到的那一局）。
+   结算时房主连点「下一把」、爆炸弹窗与结果卡两个入口同时点、或
+   「下一把/回大厅」竞态，第二个请求都会因局号已变/阶段已推进被
+   忽略，房主权威只开一局；客人本来就点不了下一把（只等广播），
+   座位与在线状态不受影响，不会因此掉线。 */
+function startRound(host, expectRound){
+  if (!host) return false;
+  if (host.phase !== "lobby" && host.phase !== "boom") return false; /* 已在掷骰/对局中，重复请求忽略 */
+  if (expectRound != null && host.round !== expectRound) return false; /* 旧局的重复/迟到请求 */
+  var nowMs = Date.now();
+  if (host._startLockUntil && nowMs < host._startLockUntil) return false; /* 连点锁 */
   var act = activePlayers(host);
-  if (act.length < MIN_PLAYERS){ toast("至少 " + MIN_PLAYERS + " 人才能开始，把房间号发给朋友吧"); return; }
+  if (act.length < MIN_PLAYERS){ toast("至少 " + MIN_PLAYERS + " 人才能开始，把房间号发给朋友吧"); return false; }
+  host._startLockUntil = nowMs + 1500;
+  host._lastStartReq = { fromRound: host.round, reqId: randId(), ts: nowMs };
   act.forEach(function(p){ p.waiting = false; }); /* 观战补位者本局正式参战 */
   host.kickedIds = {}; host.kickedNames = {}; /* 新一局，被踢者也可重新加入 */
   host.round += 1;
@@ -965,6 +1025,7 @@ function startRound(host){
   }).join(" → ") + "（" + (host.direction === 1 ? "顺时针" : "逆时针") + "）");
   hostPublish();
   scheduleAI();
+  return true;
 }
 function rollDiceFor(host, player){
   player.dice = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
@@ -1062,7 +1123,14 @@ function applyChat(host, player, text, eid){
   trimMessages(host);
   hostPublish();
 }
-function endToLobby(host){
+function endToLobby(host, expectRound, force){
+  if (!host) return false;
+  if (host.phase === "lobby") return false; /* 已回大厅，重复点忽略 */
+  if (!force && host.phase !== "boom") return false; /* 对局中不允许被迟到的结束请求打断（人数不足走内部路径见下） */
+  if (expectRound != null && host.round !== expectRound) return false;
+  var nowMs2 = Date.now();
+  if (!force && host._startLockUntil && nowMs2 < host._startLockUntil) return false; /* 与下一把竞态只生效一个 */
+  host._startLockUntil = nowMs2 + 1500;
   host.phase = "lobby";
   host.kickedIds = {}; host.kickedNames = {}; /* 本场结束，被踢者可回大厅等下一场 */
   host.players.forEach(function(p){ p.waiting = false; });
@@ -1071,6 +1139,7 @@ function endToLobby(host){
   host.players.forEach(function(p){ p.dice = null; });
   sysMsg(host, "本场结束，回到大厅。房主可以重新开始。");
   hostPublish();
+  return true;
 }
 /* 房主踢出掉线玩家：房间保留、对局继续。
    - 只允许踢已判掉线的人（约 45 秒无消息、online=false）；「连接不稳」
@@ -1126,7 +1195,7 @@ function kickPlayer(host, playerId){
     hostPublish();
   } else if (remain < MIN_PLAYERS && host.phase !== "boom"){
     sysMsg(host, "👑 房主移除了掉线的 <b>" + esc(p.name) + "</b>。在座人数不足，回到大厅等朋友凭房间号加入，房间保留。");
-    endToLobby(host);
+    endToLobby(host, null, true);
   } else if (host.phase === "dice"){
     sysMsg(host, "👑 房主移除了掉线的 <b>" + esc(p.name) + "</b>，房间保留，其余人继续掷骰。空位可凭房间号加入观战，下一局参战。");
     checkDiceDone(host); /* 若只等 TA 掷骰，立即定先手 */
@@ -1432,7 +1501,7 @@ function handleUp(payload){
     var cur = currentPlayer(host);
     if (host.phase === "play" && cur && cur.id === player.id) advanceTurn(host);
     if (host.phase === "dice") checkDiceDone(host);
-    if (activePlayers(host).length < MIN_PLAYERS && host.phase !== "lobby") endToLobby(host);
+    if (activePlayers(host).length < MIN_PLAYERS && host.phase !== "lobby") endToLobby(host, null, true);
     else hostPublish();
     return;
   }
@@ -2008,6 +2077,15 @@ function render(){
     help.classList.add("hidden");
   }
 
+  /* 新一局/回大厅已到：所有人（含没点「看结果」的客人）自动关爆炸弹窗，
+     不被旧结算弹窗挡住新局、误以为掉线卡住 */
+  if (v.phase !== "boom") $("boom-overlay").classList.remove("show");
+  if (v.phase === "boom" || v.phase === "lobby"){
+    ["boom-next","next-btn","end-btn"].forEach(function(id){
+      var b = $(id); if (b) b.disabled = false;
+    });
+  }
+
   /* 结果卡 */
   var showResult = v.phase === "boom";
   $("result-card").classList.toggle("hidden", !showResult);
@@ -2176,10 +2254,16 @@ function playBoom(v, loser){
   requestAnimationFrame(frame);
 }
 $("boom-close").onclick = function(){ $("boom-overlay").classList.remove("show"); };
-$("boom-next").onclick = function(){
+function hostStartFromUI(){
+  if (!O || !O.host || !O.view) return;
+  var expect = O.view.round;
+  ["boom-next","next-btn","end-btn","start-btn"].forEach(function(id){
+    var b = $(id); if (b) b.disabled = true;
+  });
   $("boom-overlay").classList.remove("show");
-  if (O && O.host) startRound(O.host);
-};
+  if (!startRound(O.host, expect)) render(); /* 被幂等忽略时恢复按钮状态 */
+}
+$("boom-next").onclick = hostStartFromUI;
 
 /* ---------------- 界面接线 ---------------- */
 function switchTab(which){
@@ -2240,14 +2324,16 @@ $("roll-btn").onclick = function(){
   if (!O) return;
   sendAction({ t: "roll", id: O.myId, eid: randId() }, null);
 };
-$("start-btn").onclick = function(){
-  if (O && O.host) startRound(O.host);
-};
-$("next-btn").onclick = function(){
-  if (O && O.host) startRound(O.host);
-};
+$("start-btn").onclick = hostStartFromUI;
+$("next-btn").onclick = hostStartFromUI;
 $("end-btn").onclick = function(){
-  if (O && O.host) endToLobby(O.host);
+  if (!O || !O.host || !O.view) return;
+  var expect = O.view.round;
+  ["boom-next","next-btn","end-btn","start-btn"].forEach(function(id){
+    var b = $(id); if (b) b.disabled = true;
+  });
+  $("boom-overlay").classList.remove("show");
+  if (!endToLobby(O.host, expect)) render();
 };
 $("leave-btn").onclick = function(){ leaveRoom(false); };
 /* 房主踢人：二次确认防误触；只有已判掉线者能踢，连接不稳/已恢复在线
@@ -2438,6 +2524,12 @@ $("fb-submit").onclick = function(){
     toast("反馈提交失败，可复制后发到群里");
   });
 };
+/* 主脚本完整跑通：撤掉首屏兜底计时/提示（首页本就是静态渲染，
+   MQTT 只在建房/加入时才连，失败走 net-box 重试，不阻塞首屏） */
+window.__szzdReady = true;
+if (window.__szzdBootTimer) clearTimeout(window.__szzdBootTimer);
+var __bf = document.getElementById("boot-fallback");
+if (__bf) __bf.classList.remove("show");
 </script>
 </body>
 </html>

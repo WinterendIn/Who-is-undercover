@@ -336,6 +336,8 @@
       <li>选择手机自带浏览器（安卓选系统浏览器/Chrome，苹果选 Safari）</li>
     </ol>
     用浏览器打开后这条提示会自动消失，按钮就能正常点了。不用注册、不用登录。
+    <br>如果不是文件预览、只是页面没加载好，点下面重新加载：
+    <br><button type="button" class="btn" style="margin-top:10px" onclick="location.reload()">重新加载页面</button>
   </div>
   <header class="hero">
     <p class="kicker">♠ 群聊派对游戏 ♠</p>
@@ -554,6 +556,27 @@
 </div>
 <div class="toast" id="toast"></div>
 
+<script>
+/* 首屏兜底（独立小脚本，先于游戏主脚本运行）：
+   首屏标题/昵称/建房加入按钮是静态 HTML，不依赖网络/MQTT/CDN 立即渲染；
+   主脚本报错或迟迟没跑完时，显示带「重新加载」的提示，绝不白屏。 */
+window.__wodiBooted = false;
+window.__wodiShowBootAlert = function(){
+  var a = document.getElementById("js-alert");
+  if (a) a.hidden = false;
+};
+window.addEventListener("error", function(){
+  if (!window.__wodiBooted) window.__wodiShowBootAlert();
+  else {
+    var t = document.getElementById("toast");
+    if (t){ t.textContent = "页面出了点小问题，已保留当前画面；如按钮无反应请重新加载"; t.className = "toast show"; }
+  }
+}, true);
+window.addEventListener("unhandledrejection", function(){
+  if (!window.__wodiBooted) window.__wodiShowBootAlert();
+});
+setTimeout(function(){ if (!window.__wodiBooted) window.__wodiShowBootAlert(); }, 8000);
+</script>
 <script>
 "use strict";
 /* 兼容旧版微信内置浏览器（X5 等老内核）：补齐缺失的常用 API，
@@ -2270,6 +2293,9 @@ function renderEnd(ph){
     '<button type="button" class="btn ghost" id="reset-btn">重新设置人数</button>';
   ph.innerHTML = html;
   $("again-btn").onclick = function(){
+    if (!S || S.phase !== "end" || S._againLock) return; /* 连点幂等：只开一局 */
+    S._againLock = true;
+    var ab = $("again-btn"); if (ab){ ab.disabled = true; ab.textContent = "正在开新局…"; }
     var pair = pickPair();
     if (!pair){ toast("自定义词没填好，先回设置页"); backToSetup(); return; }
     if (setup.cat === "自定义") toast("自定义词不会自动换，想换词请点「重新设置人数」回去修改");
@@ -2837,6 +2863,11 @@ function handleDownMessage(payload){
   }
   if (st.seq) O.lastSeq = st.seq;
   noteHostSeen();
+  /* 新一局已开始（局次变大）：清掉上一局词卡/确认状态，结算画面随新状态关闭，
+     等本局词卡到达；旧局迟到的词卡在 handlePrivateMessage 里按局次丢弃。 */
+  if (st.gameSeq && st.gameSeq > (O.wordGame || 0) && st.phase !== "end"){
+    O.myWord = null; O.wordShown = false; O.dealtSent = false; O.selVote = null;
+  }
   O.view = st;
   /* 被房主移出但私信没收到：状态里能对账出来，自动回首页 */
   var me = meInView(st);
@@ -2869,6 +2900,8 @@ function handlePrivateMessage(payload){
   } else if (msg.t === "word"){
     var apply = function(word){
       if (!word || !O) return;
+      if (msg.game && O.wordGame && msg.game < O.wordGame) return; /* 旧局迟到词卡，丢弃 */
+      if (msg.game && O.view && O.view.gameSeq && msg.game < O.view.gameSeq) return;
       if (msg.game && msg.game === O.wordGame && O.myWord === word) return;
       O.myWord = word;
       O.wordGame = msg.game || 0;
@@ -3162,7 +3195,7 @@ function publishState(){
   });
   H.seq = (H.seq || 0) + 1;
   var pub = {
-    t: "state", room: O.room, ts: Date.now(), seq: H.seq, bootId: H.bootId,
+    t: "state", room: O.room, ts: Date.now(), seq: H.seq, bootId: H.bootId, gameSeq: H.gameSeq,
     notice: H.notice || "", noticeTs: H.noticeTs || 0,
     bannedNames: (H.bans || []).map(function(b){ return b.name; }),
     phase: H.phase, round: H.round, total: H.total, spyCount: H.spyCount,
@@ -3691,12 +3724,23 @@ function hostUnban(name){
 }
 var pendingKick = null;
 function startOnlineGame(){
+  if (!O || O.role !== "host" || !O.host) return;
   var H = O.host;
-  H.players = H.players.filter(function(p){ return !p.kicked; });
-  var n = H.players.length;
+  /* 再来一局/开局幂等：只有大厅或结算阶段能开局；同一局次的重复点击
+     （房主连点、多人同时催点后房主连点、旧按钮迟到事件）只开一局，
+     不重复发词、不重置座位，避免有人词卡错乱或看似掉线。 */
+  if (H.phase !== "lobby" && H.phase !== "end") return;
+  var reqKey = H.phase + ":" + H.gameSeq;
+  if (H._startReqKey === reqKey) return;
+  if (H._starting && Date.now() - H._starting < 3000) return;
+  var alivePlayers = H.players.filter(function(p){ return !p.kicked; });
+  var n = alivePlayers.length;
   if (n < 4){ toast("至少 4 人才能开始"); return; }
   var pair = pickPairFor(H.cat, H.customA, H.customB);
   if (!pair){ toast("自定义词没填好"); return; }
+  H._startReqKey = reqKey;
+  H._starting = Date.now();
+  H.players = alivePlayers;
   if (H.cat === "自定义" && H.gameSeq >= 1) toast("自定义词不会自动换，身份已重新随机分配");
   H.total = n;
   H.spyCount = Math.min(H.spyCount, maxSpyFor(n));
@@ -3732,8 +3776,10 @@ function startOnlineGame(){
   O.selVote = null;
   H.players.forEach(function(p, i){ if (i > 0) sendWordTo(p); });
   publishState();
+  H._starting = 0;
 }
 function nextOnlineRound(){
+  if (!O || O.role !== "host" || !O.host || O.host.phase !== "result") return;
   var H = O.host;
   H.notice = ""; H.noticeTs = 0;
   H.round++;
@@ -3983,7 +4029,7 @@ function renderOnLobby(ph, v){
   }
   ph.innerHTML = html;
   if (isHost){
-    $("on-start").onclick = startOnlineGame;
+    $("on-start").onclick = function(){ var b = $("on-start"); if (b){ b.disabled = true; b.textContent = "正在开局…"; } startOnlineGame(); };
     bindKickButtons(ph);
   }
 }
@@ -4403,6 +4449,7 @@ function renderOnResult(ph, v){
   ph.innerHTML = html;
   if (isHost && v.winner){
     $("on-to-end").onclick = function(){
+      if (!O.host || O.host.phase !== "result") return;
       O.host.phase = "end";
       publishState();
     };
@@ -4440,7 +4487,7 @@ function renderOnEnd(ph, v){
     html += '<p class="hint" style="margin-top:14px;text-align:center">等房主决定是否再来一局，或点下方离开房间。后来者现在也能凭房间号加入等待下一局。</p>';
   }
   ph.innerHTML = html;
-  if (isHost) $("on-again").onclick = startOnlineGame;
+  if (isHost) $("on-again").onclick = function(){ var b = $("on-again"); if (b){ b.disabled = true; b.textContent = "正在开新局…"; } startOnlineGame(); };
 }
 
 function renderOnClosed(ph, v){
@@ -4694,13 +4741,18 @@ $("fb-submit").onclick = function(){
 refreshFbPreview();
 
 /* ---------- 初始化 ---------- */
-renderCatChips("cat-chips", setup, "custom-words");
-renderCatChips("on-cat-chips", onSetup, "on-custom-words");
-renderSetup();
-renderOnSetup();
-/* 脚本完整跑完、所有按钮都已绑定，隐藏顶部的「微信预览」提示。
-   如果脚本被微信预览拦截，这条提示会一直显示，告诉用户换浏览器打开。 */
-$("js-alert").hidden = true;
+try {
+  renderCatChips("cat-chips", setup, "custom-words");
+  renderCatChips("on-cat-chips", onSetup, "on-custom-words");
+  renderSetup();
+  renderOnSetup();
+  /* 脚本完整跑完、所有按钮都已绑定，隐藏顶部的提示并标记已启动。
+     如果脚本被微信预览拦截或初始化报错，提示保留并可点重新加载，不白屏。 */
+  window.__wodiBooted = true;
+  $("js-alert").hidden = true;
+} catch(e) {
+  if (window.__wodiShowBootAlert) window.__wodiShowBootAlert();
+}
 </script>
 </body>
 </html>

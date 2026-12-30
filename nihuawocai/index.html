@@ -11,9 +11,27 @@
 <meta property="og:image" content="https://winterendin.github.io/winterdz/nihuawocai/cover.jpg">
 <meta property="og:url" content="https://winterendin.github.io/winterdz/nihuawocai/">
 <meta property="og:type" content="website">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<meta http-equiv="Cache-Control" content="no-cache">
+<!-- 首屏不依赖任何外部资源：字体异步加载、MQTT 库在页面渲染后动态加载，
+     CDN 慢/挂只影响联网，不会让页面空白打不开（微信 webview 尤其如此） -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&display=swap" media="print" onload="this.media='all'">
+<script>
+window.__nhwcBooted=false;
+window.__nhwcBootHelp=function(msg){
+if(window.__nhwcBooted||!document.body||document.getElementById("boot-help"))return;
+var d=document.createElement("div");d.id="boot-help";
+d.style.cssText="position:fixed;left:14px;right:14px;bottom:18px;z-index:999;background:#fff3cd;color:#664d03;border:2px solid #e6c34a;border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.6;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.25)";
+d.innerHTML=(msg||"页面加载有点慢，可能是网络或缓存问题。")+
+'<br><button id="boot-reload" style="margin-top:8px;padding:9px 22px;border-radius:10px;border:2px solid #664d03;background:#fff;font-size:16px;font-weight:700">重新加载</button>';
+document.body.appendChild(d);
+document.getElementById("boot-reload").onclick=function(){
+var u=location.href.split("#")[0].split("?")[0]+"?_r="+Date.now();
+location.replace(u);};
+};
+window.addEventListener("error",function(){window.__nhwcBootHelp("页面出了点小问题，点重新加载试试。");},true);
+window.addEventListener("unhandledrejection",function(){window.__nhwcBootHelp("页面出了点小问题，点重新加载试试。");});
+setTimeout(function(){window.__nhwcBootHelp();},9000);
+</script>
 <style>
 :root{
 --bg:#eef4fb; --card:#ffffff; --ink:#1d2a4a; --sub:#5b6b8c; --line:#d7e0f0;
@@ -493,7 +511,9 @@ lastHostAt:0,joined:false,wasSeated:false,pendingChats:{},pendingChoose:null,loc
 /* 状态序号+房主纪元：双通道乱序时旧状态不能覆盖新状态 */
 epoch:"e"+Math.random().toString(36).slice(2,10),stateSeq:0,hostEpoch:"",lastStateSeq:-1,
 /* 本局被踢名单（昵称+id）：同昵称本局不能挤回；打完一局回大厅后清除 */
-banned:{},guessSeen:{},segLog:{},seenSegs:{}};
+banned:{},guessSeen:{},segLog:{},seenSegs:{},
+/* 结算并发幂等：已处理的再来一局/返回大厅请求ID、本机待确认请求、座位同步宽限 */
+transitionReqs:{},pendingAgain:null,missingSince:0};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[], sketchTimer=null;
@@ -540,8 +560,46 @@ againReq:1,syncReq:1,hint:1,undo:1,clear:1,hostLeft:1};
 function topic(){return "winter/nihuawocai/"+S.room+"/msg";}
 function anyConnected(){return clients.some(function(c){return c.connected;});}
 function connectedCount(){return clients.filter(function(c){return c.connected;}).length;}
+var MQTT_CDNS=["https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js",
+"https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js",
+"https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"];
+var mqttLoading=false,mqttWaiters=[];
+function loadMqttLib(cb){
+if(typeof mqtt!=="undefined"){if(cb)cb(true);return;}
+if(cb)mqttWaiters.push(cb);
+if(mqttLoading)return;
+mqttLoading=true;
+var idx=0;
+function done(ok){
+mqttLoading=false;
+var ws=mqttWaiters;mqttWaiters=[];
+ws.forEach(function(f){try{f(ok);}catch(e){}});
+}
+function tryNext(){
+if(typeof mqtt!=="undefined"){done(true);return;}
+if(idx>=MQTT_CDNS.length){done(false);return;}
+var sc=document.createElement("script");
+sc.src=MQTT_CDNS[idx++];sc.async=true;
+var settled=false;
+var timer=setTimeout(function(){if(!settled){settled=true;tryNext();}},7000);
+sc.onload=function(){if(settled)return;settled=true;clearTimeout(timer);
+if(typeof mqtt!=="undefined")done(true);else tryNext();};
+sc.onerror=function(){if(settled)return;settled=true;clearTimeout(timer);tryNext();};
+document.head.appendChild(sc);
+}
+tryNext();
+}
 function connectBrokers(){
-if(typeof mqtt==="undefined"){setTimeout(connectBrokers,1200);return;}
+if(typeof mqtt==="undefined"){
+loadMqttLib(function(ok){
+if(ok){connectBrokers();return;}
+var tip="联网组件没加载出来（网络问题），正在自动重试；单机练习不受影响";
+var hn=$("home-net");if(hn&&S.phase==="home")hn.textContent=tip;
+var lt=$("lobby-tip");if(lt&&S.phase!=="home")lt.textContent=tip;
+setTimeout(function(){if(S.phase!=="home")connectBrokers();},10000);
+});
+return;
+}
 [0,1].forEach(function(i){addClient(i);});
 setTimeout(function(){if(S.phase!=="home"&&connectedCount()<2)addClient(2);},15000);
 }
@@ -599,7 +657,7 @@ if(!anyConnected())return;
 var q=outQueue;outQueue=[];var now=Date.now();
 q.forEach(function(it){
 /* 过期的状态/心跳/摘要重发只会捣乱，直接丢弃；猜词/选词有各自的重发机制 */
-if(now-it.at>12000&&(it.type==="state"||it.type==="ping"||it.type==="digest"||it.type==="sync"))return;
+if(now-it.at>12000&&(it.type==="state"||it.type==="ping"||it.type==="digest"||it.type==="sync"||it.type==="againReq"||it.type==="backLobby"))return;
 clients.forEach(function(c){if(c.connected&&!c.dead){
 try{c.client.publish(topic(),it.payload,{qos:it.qos});}catch(e){}}});
 });
@@ -691,8 +749,18 @@ sendSync(m.from);broadcastState();renderAll();return;
 if(!p)return;
 touchPlayer(p);
 if(m.type==="ping")return;
-if(m.type==="backLobby"){if(S.phase==="finished")hostBackToLobby();return;}
-if(m.type==="againReq"){if(S.phase==="finished")hostStartGame();return;}
+if(m.type==="backLobby"||m.type==="againReq"){
+/* 并发幂等：同一请求只处理一次；只认当前这一局的结算请求，
+   过期/重复/晚到的请求直接忽略，不重复开局、不串到下一局 */
+var reqKey=String(m.reqId||m.id||"");
+if(reqKey){if(S.transitionReqs[reqKey])return;S.transitionReqs[reqKey]=1;
+var rk=Object.keys(S.transitionReqs);
+if(rk.length>200)rk.slice(0,100).forEach(function(k){delete S.transitionReqs[k];});}
+if(S.phase!=="finished")return;
+if(m.forGame!=null&&Math.round(num(m.forGame,-1,999999))!==S.gameId)return;
+if(m.type==="againReq")hostStartGame();else hostBackToLobby();
+return;
+}
 if(m.type==="syncReq"){sendSync(m.from);return;}
 if(m.type==="choose"){
 if(S.phase==="choosing"&&m.from===S.drawerId&&S.hostCandidates){
@@ -888,7 +956,7 @@ S.lastStateSeq=seq;
 var prevPhase=S.phase,prevRound=S.round,prevGame=S.gameId;
 var phases=["lobby","choosing","drawing","roundEnd","finished"];
 var inPhase=phases.indexOf(st.phase)>=0?st.phase:"lobby";
-if(inPhase!=="finished")S.localLobby=false;
+if(inPhase!=="finished"){S.localLobby=false;S.pendingAgain=null;}
 S.phase=(S.localLobby&&inPhase==="finished")?"lobby":inPhase;
 S.hostId=str(st.hostId,40)||null;
 S.settings={time:[60,90,120].indexOf(Number(st.settings&&st.settings.time))>=0?Number(st.settings.time):90,
@@ -909,10 +977,15 @@ S.gains={};if(st.gains&&typeof st.gains==="object")
 Object.keys(st.gains).slice(0,20).forEach(function(k){S.gains[str(k,40)]=Math.round(num(st.gains[k],-9999,99999));});
 S.revealedWord=st.revealedWord?str(st.revealedWord,20):null;
 S.roundNote=str(st.roundNote,60);
-if(me()){S.joined=true;S.wasSeated=true;}
+if(me()){S.joined=true;S.wasSeated=true;S.missingSince=0;}
 else if(S.wasSeated){
-/* 曾经入座、现在名单里没我了：被踢出或掉线太久被清理（踢出消息丢了也能自愈） */
-goHomeWithMsg("你已不在房间里（被房主移出，或掉线太久被清理）。本局不能用同昵称重新加入，可以等下一局。");
+/* 名单里暂时没我：先自动重新入座+同步，给 10 秒宽限，
+   不立刻踢回首页（结算并发/状态乱序时不会误判掉线）；
+   真被踢出时房主会回 banned，立即下线；宽限内没回来才回首页 */
+if(!S.missingSince){S.missingSince=Date.now();sendJoin();publish({type:"syncReq"});
+toast("座位同步中，别关页面…");}
+else if(Date.now()-S.missingSince>10000){
+goHomeWithMsg("你已不在房间里（被房主移出，或掉线太久被清理）。本局不能用同昵称重新加入，可以等下一局。");}
 return false;
 }
 if(S.round!==prevRound||S.gameId!==prevGame){
@@ -985,11 +1058,15 @@ if(offeredSketch.length>1000)offeredSketch=offeredSketch.slice(-200);
 return WORDS.filter(function(x){return x.w===w;})[0]||{w:w,c:"简笔画",d:1};
 }
 function hostStartGame(){
-var before=S.players.length;
-S.players=S.players.filter(function(p){return p.online||p.bot;});
-if(S.players.length<before)sysMsg("已清理掉线玩家，空位可由后来者补位");
-if(S.players.length<2){toast("至少 2 个人才能开始，已返回大厅");hostBackToLobby();return;}
-S.localLobby=false;$("modal-result").classList.add("hidden");renderResult._key="";
+/* 幂等守卫：只允许从大厅/结算开局。多人同时点再来一局、房主连点，
+   第一局开出后阶段已变，后续调用直接忽略，只开一局、不重置座位 */
+if(S.phase!=="lobby"&&S.phase!=="finished")return false;
+var onlineCount=S.players.filter(function(p){return p.online||p.bot;}).length;
+if(onlineCount<2){toast("至少 2 个人在线才能开始，已返回大厅");hostBackToLobby();return false;}
+/* 不删除离线座位：结算时短暂沉默被标掉线的人座位保留，
+   回来凭同昵称自动回座；真掉线由房主手动踢出后补位 */
+S.localLobby=false;S.pendingAgain=null;
+$("modal-result").classList.add("hidden");renderResult._key="";
 S.players.forEach(function(p){p.score=0;p.correct=false;p.unstable=false;});
 S.order=shuffleArr(S.players.map(function(p){return p.id;}));
 /* 画序队列：踢人删其后续轮次、补位者排队尾，都不用重算轮次映射 */
@@ -1000,6 +1077,7 @@ S.round=0;S.gameId++;S.messages=[];S.guessSeen={};
 renderMessages(true);
 sysMsg("游戏开始！共 "+S.totalRounds+" 轮，轮流画画");
 hostNextRound();
+return true;
 }
 function hostNextRound(){
 clearBotTimers();
@@ -1124,13 +1202,16 @@ sysMsg("🏆 游戏结束，冠军是 "+(sorted[0]?sorted[0].name:""));
 broadcastState();renderAll();
 }
 function hostBackToLobby(){
+/* 与再来一局并发时先到先得：已开局（choosing/drawing/roundEnd）不再回大厅 */
+if(S.phase!=="finished"&&S.phase!=="lobby")return false;
 clearBotTimers();
 var wasFinished=S.phase==="finished";
+S.pendingAgain=null;
 S.phase="lobby";S.localLobby=false;S.round=0;S.totalRounds=0;S.order=[];S.queue=[];
 S.drawerId=null;S.word=null;S.wordMeta=null;S.myWord=null;
 S.candidates=null;S.hostCandidates=null;S.revealedWord=null;S.roundNote="";
 S.gains={};S.endsAt=0;S.strokes=[];S.segLog={};S.seenSegs={};redrawAll();
-S.players=S.players.filter(function(p){return p.online||p.bot;});
+/* 保留离线座位，同上：回来自动回座，真掉线房主手动踢 */
 S.players.forEach(function(p){p.correct=false;p.score=0;});
 /* 打完一局回大厅：本局踢人名单清除，被踢者下一局可以重新加入；
    大厅里踢的人则要等下一局打完才解禁，防止立刻挤回 */
@@ -1139,6 +1220,7 @@ $("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidde
 renderResult._key="";
 broadcastState();renderAll();
 toast("已返回大厅，可以重新开始");
+return true;
 }
 /* ================= 房主踢人 =================
    只能踢已判定掉线的玩家；踢后房间保留继续，空位后来者凭房间号补位；
@@ -1191,10 +1273,11 @@ if(b)askKick(b.getAttribute("data-kick"));
 function clientBackToLobby(){
 /* 非房主点返回大厅：先本地回大厅立刻有反应，同时请房主带全桌回大厅；
    房主若点了再来一局，下一局状态会自动把自己带进游戏 */
-S.localLobby=true;S.phase="lobby";S.endsAt=0;
+if(S.localLobby)return;
+S.localLobby=true;S.phase="lobby";S.endsAt=0;S.pendingAgain=null;
 $("modal-result").classList.add("hidden");$("modal-choose").classList.add("hidden");
 renderResult._key="";
-publish({type:"backLobby"});
+publish({type:"backLobby",reqId:uid(),forGame:S.gameId});
 renderAll();
 toast("已返回大厅，等房主开始下一局");
 }
@@ -1581,7 +1664,7 @@ return "<tr><td>"+(medals[i]||(i+1)+".")+' <span class="avatar" style="backgroun
 function renderResult(){
 var modal=$("modal-result");
 var key=S.phase+"|"+S.gameId+"|"+S.round+"|"+(S.isHost?1:0)+"|"+(S.revealedWord||"")+"|"+
-S.players.map(function(p){return p.id+":"+p.score+":"+(S.gains[p.id]||0);}).join(",");
+S.players.map(function(p){return p.id+":"+p.score+":"+(S.gains[p.id]||0)+":"+(p.online?1:0)+":"+(p.unstable?1:0);}).join(",")+"|"+(S.pendingAgain?S.pendingAgain.reqId:"");
 if((S.phase==="roundEnd"||S.phase==="finished")&&renderResult._key===key&&!modal.classList.contains("hidden"))return;
 renderResult._key=key;
 if(S.phase==="roundEnd"){
@@ -1608,16 +1691,25 @@ $("result-rank").innerHTML=rankRows(false);
 var btns2=$("result-btns");btns2.innerHTML="";
 if(S.isHost){
 var again=document.createElement("button");again.className="btn-main";again.style.width="auto";
-again.textContent="再来一局";again.onclick=function(){hostStartGame();};
+again.textContent="再来一局";
+again.onclick=function(){again.disabled=true;back.disabled=true;hostStartGame();};
 var back=document.createElement("button");back.className="btn-ghost";
-back.textContent="返回大厅";back.onclick=function(){hostBackToLobby();};
+back.textContent="返回大厅";
+back.onclick=function(){again.disabled=true;back.disabled=true;hostBackToLobby();};
 btns2.appendChild(again);btns2.appendChild(back);
 }else{
 var again2=document.createElement("button");again2.className="btn-main";again2.style.width="auto";
-again2.textContent="再来一局";
-again2.onclick=function(){publish({type:"againReq"});toast("已请房主再来一局…");};
+again2.textContent=S.pendingAgain?"已请求，等房主开局…":"再来一局";
+again2.disabled=!!S.pendingAgain;
+again2.onclick=function(){
+if(S.pendingAgain)return;
+S.pendingAgain={reqId:uid(),forGame:S.gameId,at:Date.now(),born:Date.now()};
+again2.disabled=true;back2.disabled=true;again2.textContent="已请求，等房主开局…";
+publish({type:"againReq",reqId:S.pendingAgain.reqId,forGame:S.pendingAgain.forGame});
+toast("已请房主再来一局…");};
 var back2=document.createElement("button");back2.className="btn-ghost";
-back2.textContent="返回大厅";back2.onclick=function(){clientBackToLobby();};
+back2.textContent="返回大厅";
+back2.onclick=function(){again2.disabled=true;back2.disabled=true;clientBackToLobby();};
 btns2.appendChild(again2);btns2.appendChild(back2);
 }
 }else modal.classList.add("hidden");
@@ -1716,6 +1808,17 @@ if(((S.phase==="choosing"&&isDrawer()&&!S.candidates)||
 lastSyncReqAt=now;publish({type:"syncReq"});
 }
 if(!S.joined&&now-lastJoinAt>2500){lastJoinAt=now;sendJoin();}
+/* 再来一局请求没确认就用同一请求ID重发，房主去重，不会重复开局 */
+if(S.pendingAgain&&S.phase==="finished"&&now-S.pendingAgain.at>3000){
+S.pendingAgain.at=now;
+publish({type:"againReq",reqId:S.pendingAgain.reqId,forGame:S.pendingAgain.forGame});
+}
+if(S.pendingAgain&&now-S.pendingAgain.born>25000){S.pendingAgain=null;renderAll();}
+if(S.missingSince&&now-lastJoinAt>3000){lastJoinAt=now;sendJoin();publish({type:"syncReq"});}
+if(S.missingSince&&now-S.missingSince>10000){
+goHomeWithMsg("你已不在房间里（被房主移出，或掉线太久被清理）。本局不能用同昵称重新加入，可以等下一局。");
+return;
+}
 var hostSilence=S.joined?now-S.lastHostAt:0;
 $("reconnect-banner").classList.toggle("hidden",!(S.joined&&hostSilence>HOST_STALE_MS));
 /* 短暂抖动先静默探活，久无消息才强制重连+回收假死通道 */
@@ -1859,6 +1962,13 @@ $("modal-feedback").classList.add("hidden");
 
 redrawAll();
 renderAll();
+window.__nhwcBooted=true;
+var bh=document.getElementById("boot-help");if(bh)bh.remove();
+/* 首屏渲染完再空闲预载联网库，点创建/加入时不用等 */
+setTimeout(function(){loadMqttLib(function(ok){
+if(!ok&&S.phase==="home"){var hn=$("home-net");
+if(hn)hn.textContent="联网组件加载慢，点创建/加入会自动重试；单机练习不受影响";}
+});},400);
 </script>
 </body>
 </html>

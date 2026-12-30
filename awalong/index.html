@@ -12,7 +12,19 @@
 <meta property="og:url" content="https://winterendin.github.io/winterdz/awalong/">
 <meta property="og:type" content="website">
 <link rel="icon" href="data:,">
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
+<script>/* 首屏兜底：主脚本若报错/被微信拦截，不留白屏，给出刷新入口（正常启动后自动失效） */
+window.__avlBooted=false;
+window.addEventListener("error",function(e){
+if(window.__avlBooted)return;
+try{
+if(document.getElementById("boot-error"))return;
+var d=document.createElement("div");d.id="boot-error";
+d.setAttribute("style","position:fixed;left:12px;right:12px;bottom:16px;z-index:999;background:#1c2c5c;color:#eef2ff;border:1px solid #f2c14e;border-radius:14px;padding:14px;font-size:15px;line-height:1.6;text-align:center");
+d.innerHTML="页面加载遇到问题，点下面刷新重试；还不行就关掉重新从群卡片打开。<br><button onclick=\"location.reload()\" style=\"margin-top:10px;min-height:44px;padding:10px 22px;border:none;border-radius:12px;background:#f2c14e;color:#3a2a00;font-weight:700;font-size:16px\">刷新页面</button>";
+(document.body||document.documentElement).appendChild(d);
+}catch(_){}});</script>
+<!-- MQTT 改为 defer 异步加载：CDN 慢/被墙时不再阻塞首屏渲染，首页先出来；连不上时 connectBrokers 会重试并换备用 CDN -->
+<script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" onerror="var s=document.createElement('script');s.async=true;s.src='https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js';document.head.appendChild(s)"></script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{--bg:#0b1226;--bg2:#111c3a;--card:#16224a;--card2:#1c2c5c;--line:#2c3d75;--txt:#eef2ff;--dim:#a9b6dd;--gold:#f2c14e;--blue:#4da3ff;--red:#ff5a5f;--good:#35c48d;--evil:#ff5a5f}
@@ -147,6 +159,7 @@ table.rules-table th{color:var(--gold);font-size:13px}
 </style>
 </head>
 <body>
+<noscript><div style="padding:24px;text-align:center;color:#eef2ff">阿瓦隆需要开启 JavaScript 才能玩，请在微信里重新打开本页。</div></noscript>
 <div class="wrap">
 
 <!-- ===== 首页 ===== -->
@@ -372,6 +385,8 @@ myRole:null,myVision:[],myVisionLabel:"",messages:[],joined:false,lastHostAt:0,s
 /* 房主私有，绝不进公开状态 */ _roles:{},_votes:{},_cards:{},_assassinId:null,_kickedNames:{}};}
 S=newState();
 var msgCounter=0,seenIds={},seenOrder=[],lastSeq=-1,pendingKickId=null,botTimers=[],selTeam=[],selTarget=null,idShown=false,myVote=null,myCard=null,myReady=false;
+/* 再来一局/返回大厅幂等：同一局次只允许一次结算后转移；请求带局次+请求ID，迟到/重复/并发请求一律忽略 */
+var transitionDoneForGame=-1,seenTransitionReqs={},rematchPendingForGame=-1,rematchPendingAt=0,pendingPrivate=null;
 function uid(){return S.meId+"-"+(++msgCounter)+"-"+Math.random().toString(36).slice(2,7);}
 function me(){return S.players.filter(function(p){return p.id===S.meId;})[0];}
 function playerById(id){return S.players.filter(function(p){return p.id===id;})[0];}
@@ -412,9 +427,19 @@ document.body.removeChild(ta);}}
 var clients=[],outQueue=[];
 function topic(){return"winter/avalon/"+S.room+"/msg";}
 function anyConnected(){return clients.some(function(c){return c.connected;});}
+var mqttLoadTries=0;
+function ensureMqttLib(){
+if(typeof mqtt!=="undefined")return true;
+mqttLoadTries++;
+if(mqttLoadTries===4||mqttLoadTries===10){
+try{var sc=document.createElement("script");sc.async=true;
+sc.src=mqttLoadTries===4?"https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js":"https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js";
+document.head.appendChild(sc);}catch(e){}}
+if(mqttLoadTries===8)toast("网络组件加载较慢，正在重试…首页和单机练习不受影响");
+return false;}
 function connectBrokers(){
 if(S.mode!=="online")return;
-if(typeof mqtt==="undefined"){setTimeout(connectBrokers,1200);return;}
+if(!ensureMqttLib()){setTimeout(connectBrokers,1200);return;}
 [0,1].forEach(function(i){addClient(i);});
 setTimeout(function(){if(!anyConnected()&&S.phase!=="home")addClient(2);},6000);
 setTimeout(function(){if(clients.filter(function(c){return c.connected;}).length<2&&S.phase!=="home")addClient(2);},20000);}
@@ -481,6 +506,8 @@ broadcastState();
 if(changed)renderAll();
 }else{
 publish({type:"ping"},false);
+if(S.joined&&me()&&!S.myRole&&["reveal","propose","vote","mission","assassinate"].indexOf(S.phase)>=0)
+publish({type:"syncReq"},false); /* 身份消息丢了就主动向房主补要，不干等 */
 updateNet();
 if(S.joined&&Date.now()-S.lastHostAt>20000){forceReconnect();}}
 },6000);
@@ -551,8 +578,8 @@ case "vote":hostVote(p,!!m.approve);return;
 case "card":hostCard(p,!!m.success);return;
 case "assassinate":hostAssassinate(p,m.target);return;
 case "continue":hostContinue();return;
-case "againReq":if(S.phase==="finished")hostStartGame();return;
-case "backLobby":if(S.phase==="finished")hostBackToLobby();return;
+case "againReq":hostRematch(m);return;
+case "backLobby":hostBackLobbyReq(m);return;
 case "leave":
 p.online=false;
 if(S.phase==="lobby")S.players=S.players.filter(function(x){return x.id!==p.id;});
@@ -571,9 +598,15 @@ S.messages=sanMessages(m.messages);
 applyState(m.state);renderMessages(true);return;}
 if(m.type==="private"&&m.to===S.meId){
 S.lastHostAt=Date.now();
-if(ROLES[m.role]){S.myRole=m.role;}
-S.myVision=(Array.isArray(m.vision)?m.vision:[]).slice(0,10).map(function(x){return str(x,10);});
-S.myVisionLabel=str(m.visionLabel,80);
+var pg=(typeof m.gameId==="number")?m.gameId:S.gameId;
+if(pg<S.gameId)return; /* 上一局迟到的身份，丢弃，绝不覆盖新身份 */
+var pv={gameId:pg,role:ROLES[m.role]?m.role:null,
+vision:(Array.isArray(m.vision)?m.vision:[]).slice(0,10).map(function(x){return str(x,10);}),
+visionLabel:str(m.visionLabel,80)};
+if(pg>S.gameId){pendingPrivate=pv;return;} /* 身份先于新局状态到达：先存着，状态到齐再套用，不会被清掉 */
+pendingPrivate=null;
+if(pv.role)S.myRole=pv.role;
+S.myVision=pv.vision;S.myVisionLabel=pv.visionLabel;
 renderAll();return;}
 if(m.type==="msg"){S.lastHostAt=Date.now();applyMsg(m.msg);return;}}
 function sanMessages(list){
@@ -589,7 +622,7 @@ if(!S._roles[toId])return;
 var v=visionFor(toId);
 if(toId===S.meId){S.myRole=S._roles[toId];S.myVision=v.names;S.myVisionLabel=v.label;return;}
 if(S.mode!=="online")return;
-publish({type:"private",to:toId,role:S._roles[toId],vision:v.names,visionLabel:v.label});}
+publish({type:"private",to:toId,gameId:S.gameId,role:S._roles[toId],vision:v.names,visionLabel:v.label});}
 function visionFor(id){
 var role=S._roles[id],names=[],label="";
 function nm(pid){var p=playerById(pid);return p?p.name:"玩家";}
@@ -621,7 +654,8 @@ gameId:S.gameId,quest:S.quest,leaderIdx:S.leaderIdx,rejects:S.rejects,team:S.tea
 readyIds:S.readyIds.slice(),votedIds:S.votedIds.slice(),submittedIds:S.submittedIds.slice(),
 questResults:S.questResults.slice(),lastVote:S.lastVote,lastMission:S.lastMission,
 winner:S.winner,winReason:S.winReason,assassinTarget:S.assassinTarget,
-revealRoles:S.phase==="finished"?S.revealRoles:null,stats:S.stats};}
+revealRoles:S.phase==="finished"?S.revealRoles:null,stats:S.stats,
+transitionFailedAt:S._transitionFailedAt||0};}
 function broadcastState(){
 if(S.mode!=="online"||!S.isHost)return;
 S.seq++;publish({type:"state",state:publicState()},false);}
@@ -663,7 +697,13 @@ S.revealRoles=st.revealRoles&&typeof st.revealRoles==="object"?st.revealRoles:nu
 if(st.stats)S.stats={games:Math.round(num(st.stats.games,0,9999)),
 goodWins:Math.round(num(st.stats.goodWins,0,9999)),evilWins:Math.round(num(st.stats.evilWins,0,9999))};
 S.joined=true;
-if(S.gameId!==prevGame){myVote=null;myCard=null;myReady=false;selTeam=[];selTarget=null;idShown=false;S.myRole=null;S.myVision=[];S.myVisionLabel="";}
+if(S.phase==="finished"&&rematchPendingForGame===S.gameId&&
+typeof st.transitionFailedAt==="number"&&st.transitionFailedAt>rematchPendingAt){
+rematchPendingForGame=-1;toast("人数还不够开新局，座位都保留着，人齐了再点「再来一局」");}
+if(S.gameId!==prevGame){myVote=null;myCard=null;myReady=false;selTeam=[];selTarget=null;idShown=false;rematchPendingForGame=-1;
+if(pendingPrivate&&pendingPrivate.gameId===S.gameId){
+S.myRole=pendingPrivate.role;S.myVision=pendingPrivate.vision;S.myVisionLabel=pendingPrivate.visionLabel;pendingPrivate=null;
+}else{S.myRole=null;S.myVision=[];S.myVisionLabel="";if(pendingPrivate&&pendingPrivate.gameId<S.gameId)pendingPrivate=null;}}
 if(S.phase!==prevPhase){selTeam=[];selTarget=null;
 if(S.phase==="vote")myVote=null;
 if(S.phase==="mission")myCard=null;
@@ -734,17 +774,42 @@ var evilNow=deck.filter(function(r){return ROLES[r].side==="evil";}).length;
 while(evilNow<eff.evil){deck.push("minion");evilNow++;}
 return deck;}
 function promoteSpectators(){
-S.spectators=S.spectators.filter(function(x){return x.online;});
-while(S.spectators.length&&S.players.length<10){
-var sp=S.spectators.shift();
+/* 只提升在线观战者；暂时离线的观战者保留观战席，不直接删人 */
+var i=0;
+while(i<S.spectators.length&&S.players.length<10){
+if(!S.spectators[i].online){i++;continue;}
+var sp=S.spectators.splice(i,1)[0];
 S.players.push({id:sp.id,name:sp.name,online:true,bot:false,lastSeen:Date.now(),color:sp.color||nextAvColor(),wins:0});}}
+/* 结算后转移（再来一局/返回大厅）统一入口：局次校验+请求去重+单次锁，多人同时点/连点/迟到请求只生效一次 */
+function claimTransition(m){
+if(S.phase!=="finished")return false;
+if(m&&typeof m.fromGame==="number"&&m.fromGame!==S.gameId)return false; /* 针对旧局的迟到请求 */
+if(m&&m.reqId){if(seenTransitionReqs[m.reqId])return false;seenTransitionReqs[m.reqId]=1;}
+if(transitionDoneForGame===S.gameId)return false;
+transitionDoneForGame=S.gameId;
+return true;}
+function hostRematch(m){
+if(!claimTransition(m))return;
+if(!hostStartGame())transitionDoneForGame=-1; /* 人数不足没开成：解锁，等人回来还能再点，座位原样保留 */}
+function hostBackLobbyReq(m){
+if(!claimTransition(m))return;
+hostBackToLobby();}
 function hostStartGame(){
-S.players=S.players.filter(function(p){return !p.kicked&&(p.online||p.bot);});
+if(S.phase!=="lobby"&&S.phase!=="finished")return false; /* 双击开始/重复开局直接忽略，只发一次身份 */
+/* 先算人数再动座位：暂时离线但没被踢的人保留座位（防假掉线），不因再来一局被踢掉线；
+   人数不够时什么都不改，结算页和座位原样保留，可等人回来重试 */
+var seated=S.players.filter(function(p){return !p.kicked;});
+var promotable=S.spectators.filter(function(x){return x.online;}).length;
+var n=Math.min(10,seated.length+promotable);
+if(n<5||n>10){S._transitionFailedAt=Date.now();rematchPendingForGame=-1;
+toast("需要 5-10 人才能开始（现在 "+n+" 人），座位已保留，等人齐了再点");
+if(S.mode==="online")sysMsg("再来一局没开成：现在能入座的只有 "+n+" 人（需 5-10 人），大家座位都保留着，人齐了再点「再来一局」。");
+broadcastState();renderAll();return false;}
+S.players=seated;
 promoteSpectators();S._kickedNames={};
-var n=S.players.length;
-if(n<5||n>10){toast("需要 5-10 人才能开始（现在 "+n+" 人）");return;}
+n=S.players.length;
 clearBotTimers();
-S.gameId++;S.quest=0;S.rejects=0;S.team=[];S.readyIds=[];S.votedIds=[];S.submittedIds=[];
+S._transitionFailedAt=0;S.gameId++;S.quest=0;S.rejects=0;S.team=[];S.readyIds=[];S.votedIds=[];S.submittedIds=[];
 S.questResults=[];S.lastVote=null;S.lastMission=null;S.winner=null;S.winReason="";
 S.assassinTarget=null;S.revealRoles=null;S._votes={};S._cards={};
 var deck=shuffle(buildDeck(n));
@@ -758,8 +823,11 @@ S.messages=[];renderMessages(true);
 var sp=SPLIT[n],dn=deckNames(n,S.settings.mordred,S.settings.oberon);
 sysMsg("游戏开始！"+n+" 人局：好人 "+sp[0]+" · 坏人 "+sp[1]+"。本局身份牌："+compressNames(dn.good)+" / "+compressNames(dn.evil)+"，每人随机抽到 1 个。点身份卡看自己的身份，别让旁边的人看到 👀","good");
 S.players.forEach(function(p){if(!p.bot)sendPrivate(p.id);});
+["modal-kick","modal-rules","modal-feedback"].forEach(function(id){var e=$(id);if(e)e.classList.add("hidden");});
+pendingKickId=null;
 broadcastState();renderAll();
-botSchedule();}
+botSchedule();
+return true;}
 function hostReady(p){
 if(S.phase!=="reveal")return;
 if(S.readyIds.indexOf(p.id)<0)S.readyIds.push(p.id);
@@ -868,8 +936,10 @@ if(winner==="good")S.stats.goodWins++;else S.stats.evilWins++;
 sysMsg(reason,winner==="good"?"good":"sys");
 broadcastState();renderAll();}
 function hostBackToLobby(){
+if(S.phase!=="finished"&&S.phase!=="lobby")return;
 clearBotTimers();
-S.players=S.players.filter(function(p){return !p.kicked&&(p.online||p.bot);});
+/* 与再来一局一致：暂时离线未被踢的人保留座位回大厅，不被顺手清掉 */
+S.players=S.players.filter(function(p){return !p.kicked;});
 promoteSpectators();S._kickedNames={};
 S.phase="lobby";S.team=[];S.readyIds=[];S.votedIds=[];S.submittedIds=[];
 S.winner=null;S.revealRoles=null;S.myRole=null;S.myVision=[];S.myVisionLabel="";
@@ -1174,8 +1244,23 @@ on("btn-card-bad",function(){myCard=false;renderAction();act({type:"card",succes
 on("btn-force-mission",function(){hostForceMission();});
 on("btn-assassinate",function(){if(selTarget)act({type:"assassinate",target:selTarget});});
 on("btn-continue",function(){act({type:"continue"});});
-on("btn-again",function(){act({type:"againReq"});toast("已请求再来一局");});
-on("btn-back-lobby",function(){act({type:"backLobby"});});
+on("btn-again",function(){
+if(rematchPendingForGame===S.gameId)return;
+rematchPendingForGame=S.gameId;rematchPendingAt=Date.now();
+var b=$("btn-again");if(b){b.disabled=true;b.textContent="正在开新局…";}
+var b2=$("btn-back-lobby");if(b2)b2.disabled=true;
+act({type:"againReq",fromGame:S.gameId,reqId:uid()});
+toast("已请求再来一局，等房主开局（多人同时点也只开一局）");
+setTimeout(function(){if(S.phase==="finished"&&rematchPendingForGame===S.gameId){
+rematchPendingForGame=-1;renderAction();}},8000);});
+on("btn-back-lobby",function(){
+if(rematchPendingForGame===S.gameId)return;
+rematchPendingForGame=S.gameId;rematchPendingAt=Date.now();
+var b=$("btn-back-lobby");if(b){b.disabled=true;b.textContent="正在返回大厅…";}
+var b2=$("btn-again");if(b2)b2.disabled=true;
+act({type:"backLobby",fromGame:S.gameId,reqId:uid()});
+setTimeout(function(){if(S.phase==="finished"&&rematchPendingForGame===S.gameId){
+rematchPendingForGame=-1;renderAction();}},8000);});
 Array.prototype.forEach.call(document.querySelectorAll("[data-pick]"),function(btn){
 btn.addEventListener("click",function(){
 var id=btn.getAttribute("data-pick"),fn=btn.getAttribute("data-pickfn");
@@ -1315,7 +1400,7 @@ S.players=[newPlayer(S.meId,name,false)];
 for(var i=0;i<n-1;i++)S.players.push(newPlayer("bot"+i,BOT_NAMES[i],true));
 renderAll();renderMessages(true);
 hostStartGame();});
-$("btn-start").addEventListener("click",function(){if(S.isHost)hostStartGame();});
+$("btn-start").addEventListener("click",function(){if(!S.isHost)return;this.disabled=true;hostStartGame();});
 $("btn-copy-invite").addEventListener("click",function(){
 copyText("来玩阿瓦隆！好人组队做任务，坏人暗中破坏，5-10人。打开游戏输房间号 "+S.room+" + 昵称就能入座，不用下载登录注册。","邀请文案已复制，发到群里吧");});
 $("btn-leave-lobby").addEventListener("click",function(){
@@ -1414,6 +1499,8 @@ pendingKickId=null;});
 $("modal-kick").addEventListener("click",function(e){
 if(e.target===this){pendingKickId=null;this.classList.add("hidden");}});
 renderAll();
+window.__avlBooted=true;
+var _be=document.getElementById("boot-error");if(_be&&_be.parentNode)_be.parentNode.removeChild(_be);
 </script>
 </body>
 </html>
