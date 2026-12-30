@@ -159,6 +159,67 @@ table.rules-table th{color:var(--gold);font-size:13px}
 </style>
 </head>
 <body>
+<!-- winter-invite-gate v1: unified invite code, rotates every 2 hours -->
+<script>
+(function(){
+  var P=['ZmhA','cZbc','lA2l','gzeF','GKph','eldH','6ciA'];
+  function codeFor(win){
+    var s=P.join('')+':'+win, h1=0xdeadbeef, h2=0x41c6ce57, i, ch;
+    for(i=0;i<s.length;i++){ ch=s.charCodeAt(i);
+      h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+    var x=(h2>>>0)*4294967296+(h1>>>0), A='ABCDEFGHJKMNPQRSTUVWXYZ23456789', out='', k;
+    for(k=0;k<6;k++){ x=Math.floor(x/32)+(x%32)*2654435761%4294967296; out+=A[Math.floor(x)%32]; }
+    return out;
+  }
+  var W=7200000;
+  function valid(input){
+    var now=Date.now(), win=Math.floor(now/W);
+    if(input===codeFor(win)) return (win+1)*W;
+    if(now-win*W<600000 && input===codeFor(win-1)) return win*W+600000;
+    return 0;
+  }
+  try{
+    var saved=JSON.parse(localStorage.getItem('winter_invite')||'null');
+    if(saved && saved.exp>Date.now() && valid(String(saved.code||''))) return;
+  }catch(e){}
+  var locked=true;
+  document.addEventListener('DOMContentLoaded',function(){ if(locked) show(); });
+  if(document.readyState!=='loading') setTimeout(function(){ if(locked) show(); },0);
+  function show(){
+    if(document.getElementById('winter-invite-gate')) return;
+    var d=document.createElement('div'); d.id='winter-invite-gate';
+    d.setAttribute('style','position:fixed;inset:0;z-index:2147483647;background:linear-gradient(160deg,#1d2b53,#29366f 55%,#3b5dc9);display:flex;align-items:center;justify-content:center;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:20px;box-sizing:border-box');
+    d.innerHTML='<div style="background:#fff;border-radius:20px;padding:32px 26px;max-width:340px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35);box-sizing:border-box">'
+      +'<div style="font-size:44px;line-height:1">🎮</div>'
+      +'<div style="font-size:21px;font-weight:700;color:#1d2b53;margin:12px 0 6px">winter 游戏</div>'
+      +'<div style="font-size:14px;color:#666;line-height:1.6;margin-bottom:18px">请输入邀请码进入游戏<br>邀请码由 winter 提供，2 小时内有效</div>'
+      +'<input id="winter-invite-input" type="text" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="6 位邀请码" style="width:100%;box-sizing:border-box;font-size:24px;letter-spacing:6px;text-align:center;text-transform:uppercase;padding:12px 8px;border:2px solid #d5dbe8;border-radius:12px;outline:none;color:#1d2b53">'
+      +'<div id="winter-invite-err" style="min-height:20px;font-size:13px;color:#d33;margin:8px 0 4px"></div>'
+      +'<button id="winter-invite-btn" style="width:100%;font-size:17px;font-weight:700;color:#fff;background:#3b5dc9;border:none;border-radius:12px;padding:14px 0;cursor:pointer">进入游戏</button>'
+      +'<div style="font-size:12px;color:#999;margin-top:14px">没有邀请码？向 winter 索取最新邀请码</div></div>';
+    document.body.appendChild(d);
+    document.body.style.overflow='hidden';
+    var input=document.getElementById('winter-invite-input');
+    var err=document.getElementById('winter-invite-err');
+    function submit(){
+      var v=(input.value||'').trim().toUpperCase(), exp=valid(v);
+      if(exp){
+        try{ localStorage.setItem('winter_invite',JSON.stringify({code:v,exp:exp})); }catch(e){}
+        locked=false; d.remove(); document.body.style.overflow='';
+      }else{
+        err.textContent='邀请码不正确或已过期，请向 winter 索取最新邀请码';
+        input.select();
+      }
+    }
+    document.getElementById('winter-invite-btn').addEventListener('click',submit);
+    input.addEventListener('keydown',function(e){ if(e.key==='Enter') submit(); });
+    setTimeout(function(){ try{input.focus();}catch(e){} },300);
+  }
+})();
+</script>
+
 <noscript><div style="padding:24px;text-align:center;color:#eef2ff">阿瓦隆需要开启 JavaScript 才能玩，请在微信里重新打开本页。</div></noscript>
 <div class="wrap">
 
