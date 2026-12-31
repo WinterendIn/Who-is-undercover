@@ -204,6 +204,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 </head>
 <body>
 <!-- winter-invite-gate v1: unified invite code, rotates every 2 hours -->
+<!-- qilei-board-orientation v2: gomoku/ttt/go same orientation both sides; xiangqi/chess own side at bottom; manual flip button -->
 <script>
 (function(){
   var P=['ZmhA','cZbc','lA2l','gzeF','GKph','eldH','6ciA'];
@@ -331,6 +332,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
       <button id="ctl-draw">求和</button>
       <button id="ctl-pass" class="hidden">停一手</button>
       <button id="ctl-resign" class="danger">认输</button>
+      <button id="ctl-flip">翻转棋盘</button>
       <button id="ctl-rematch">再来一局</button>
       <button id="ctl-lobby">返回大厅</button>
     </div>
@@ -831,10 +833,17 @@ function showView(v){const changed=$("view-"+v).classList.contains("hidden");
   for(const id of["home","setup","game"])$("view-"+id).classList.toggle("hidden",id!==v);
   if(changed)window.scrollTo(0,0);}
 function myNick(){return (S&&S.myNick)||$("inp-nick").value.trim()||"棋手";}
-function flipBoard(){return S&&S.mySide===1;}
+let _manualFlip=null; /* 玩家手动翻转:null=按默认视角 */
+function flipBoard(){if(!S)return false;
+  if(_manualFlip!==null)return _manualFlip;
+  /* 五子棋/井字棋/围棋是对称棋盘:双方默认同一方向,落子位置两台手机显示一致,不按执黑执白翻转。
+     象棋/国际象棋保留常规视角:自己一方在下方。 */
+  if(S.game==="xiangqi"||S.game==="chess")return S.mySide===1;
+  return false;}
 function isMyTurn(){return S&&S.started&&!S.gs.over&&S.gs.turn===S.mySide;}
 
 function newSession(opts){
+  _manualFlip=null;
   return Object.assign({mode:"single",game:"gomoku",gs:null,players:[null,null],playerIds:[null,null],mySide:0,
     myNick:"棋手",score:{},draws:0,started:false,seq:0,deadline:0,timerSec:0,
     chat:[],diff:2,isHost:false,room:null,settled:false,size:13,gameNo:1,vacantMode:null},opts);
@@ -934,7 +943,7 @@ function legalTargetsFrom(x,y){
 }
 function renderBoard(){
   if(!S)return;const gs=S.gs,box=$("board"),flip=flipBoard();
-  const sig=JSON.stringify([S.game,S.mySide,S.started,sel,gs.turn,gs.over,gs.last,gs.b]);
+  const sig=JSON.stringify([S.game,S.mySide,flip,S.started,sel,gs.turn,gs.over,gs.last,gs.b]);
   if(_boardSig===sig&&box.firstChild)return;
   _boardSig=sig;
   const hints=new Map();
@@ -1753,6 +1762,7 @@ $("ctl-draw").addEventListener("click",()=>requestAction("draw"));
 $("ctl-rematch").addEventListener("click",()=>requestAction("rematch"));
 $("ctl-resign").addEventListener("click",resign);
 $("ctl-pass").addEventListener("click",passMove);
+$("ctl-flip").addEventListener("click",()=>{if(!S)return;_manualFlip=!flipBoard();renderBoard();toast(_manualFlip?"棋盘已翻转(仅自己可见)":"棋盘已恢复默认方向");});
 $("btn-rules").addEventListener("click",showRules);
 $("btn-feedback-home").addEventListener("click",showFeedback);
 $("btn-feedback-game").addEventListener("click",showFeedback);
