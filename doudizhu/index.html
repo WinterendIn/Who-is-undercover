@@ -289,6 +289,9 @@ summary{cursor:pointer;color:var(--gold);font-size:15px;padding:8px 0;min-height
 <button class="btn-main hidden" id="btn-start">开始游戏（发牌）</button>
 <button class="btn-blue hidden" id="btn-addbot" style="margin-top:10px">补一个电脑凑齐 3 人</button>
 <p class="hint hidden" id="lobby-wait">等房主开始…先在下面聊聊天吧</p>
+<p class="hint hidden" id="join-status"></p>
+<p class="hint hidden" id="host-status-lobby"></p>
+<button class="btn-blue hidden" id="btn-join-retry" style="margin-top:10px">重新加入</button>
 <div class="row" style="margin-top:10px">
 <button class="btn-ghost" id="btn-copy-invite">复制邀请文案</button>
 <button class="btn-ghost" id="btn-leave-lobby">离开房间</button>
@@ -314,6 +317,7 @@ summary{cursor:pointer;color:var(--gold);font-size:15px;padding:8px 0;min-height
 </div>
 <div class="opps" id="opps"></div>
 <div class="banner" id="phase-banner"></div>
+<p class="hint hidden" id="host-status-game"></p>
 <div class="mybar" id="my-bar"></div>
 <div class="myact" id="my-act"></div>
 <div class="actions" id="action-row"></div>
@@ -548,7 +552,7 @@ return score;}
 /* ================= 状态 ================= */
 var S=null;
 function newState(){return{mode:"online",room:"",meId:"p"+Math.random().toString(36).slice(2,10),meName:"",
-isHost:false,hostId:null,phase:"home",players:[],gameId:0,
+isHost:false,hostId:null,hostEpoch:0,hostToken:null,hostKeyHash:"",needHands:false,phase:"home",players:[],gameId:0,
 landlordId:null,bottom:[],bottomShown:false,currentBid:0,highestBidder:null,bidsMade:0,bidTurnIdx:0,
 turnIdx:0,lastPlay:null,passCount:0,bombCount:0,playedIds:[],lastActions:{},
 landlordPlays:0,farmerPlays:0,winnerSide:null,lastResult:null,
@@ -563,6 +567,42 @@ var msgCounter=0,seenIds={},botTimers=[],selected={},hintList=[],hintIdx=0,count
 var pendingActions={},resultShownFor=-1,lastHandSig="",lastStateSig="";
 /* 再来一局幂等：结算决议（再来一局/回大厅）按局次原子认领，先到者胜，其余一律忽略 */
 var settlementClaimedFor=-1,rematchSentFor=-1,redealForGame=-1,startingGame=false;
+/* ===== 房主掉线恢复 / 接管 =====
+   建房凭据+状态快照持久化在本机 localStorage；房主重进同一房间号先发 hostClaim 探活，
+   客人验 token 后回送状态快照+自己的手牌交还权威；房主长时间不回来则最早在线玩家
+   自动接管（hostEpoch+1 任期机制防双权威，原房主回来按普通玩家回原座位）。 */
+var HOST_CRED_KEY="winter_ddz_host",HOST_CRED_TTL=12*3600*1000;
+var TAKEOVER_AFTER=75000,JOIN_TIMEOUT=12000;
+var reclaim=null,joinStartedAt=0,joinTimeoutNotified=false,hostAbsentNotified=false;
+var handWait=null,deferredActions=[],provisionalHands={},contributedEpoch=-1,prevHostId=null,lastHandoverAt=0;
+function hashToken(t){var h=5381,strv=String(t||"");
+for(var i=0;i<strv.length;i++)h=((h<<5)+h+strv.charCodeAt(i))>>>0;
+return h.toString(36);}
+function genToken(){return Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,10);}
+function saveHostCred(){
+if(S.mode!=="online"||!S.isHost||!S.room||!S.hostToken)return;
+try{localStorage.setItem(HOST_CRED_KEY,JSON.stringify({v:1,room:S.room,hostId:S.meId,
+name:S.meName,token:S.hostToken,epoch:S.hostEpoch,ts:Date.now(),state:publicState(),
+_hands:S._hands,_bottom:S._bottom,_handSeq:S._handSeq,kicked:S.kicked,
+settlementClaimedFor:settlementClaimedFor}));}catch(e){}}
+function loadHostCred(room){
+try{var c=JSON.parse(localStorage.getItem(HOST_CRED_KEY)||"null");
+if(!c||c.room!==room||!c.hostId||!c.token)return null;
+if(Date.now()-(c.ts||0)>HOST_CRED_TTL)return null;
+return c;}catch(e){return null;}}
+function clearHostCred(){try{localStorage.removeItem(HOST_CRED_KEY);}catch(e){}}
+function restorePerson(x,isMe){
+return{id:x.id,name:x.name,online:true,bot:!!x.bot,takeover:!!x.takeover,
+lastSeen:isMe?Date.now():Date.now()-20000,color:x.color||"#4361ee",
+score:x.score||0,wins:x.wins||0,cardCount:x.cardCount||0,_connShown:isMe?"on":"weak"};}
+function applyPublicState(st){
+["phase","hostId","gameId","players","waiting","landlordId","bottom","bottomShown","currentBid",
+"highestBidder","bidsMade","bidTurnIdx","turnIdx","lastPlay","passCount","bombCount",
+"playedIds","lastActions","winnerSide","lastResult","stats"].forEach(function(k){
+if(st[k]!==undefined)S[k]=st[k];});
+S.players=(S.players||[]).map(function(x){return restorePerson(x,x.id===S.meId);});
+S.waiting=(S.waiting||[]).map(function(x){return restorePerson(x,x.id===S.meId);});
+if(st.seq)S.seq=Math.max(S.seq||0,st.seq);}
 function uid(){return S.meId+"-"+(++msgCounter)+"-"+Math.random().toString(36).slice(2,7);}
 function me(){return S.players.filter(function(p){return p.id===S.meId;})[0];}
 function playerById(id){return S.players.filter(function(p){return p.id===id;})[0];}
@@ -744,32 +784,73 @@ if(changed){broadcastState();renderAll();}
 else if(now-lastBroadcastAt>=HEARTBEAT_MS)broadcastState();
 }else{
 if(now-lastPingAt>=HEARTBEAT_MS){
-if(!S.joined||now-S.lastHostAt>OFFLINE_AFTER){lastPingAt=now;sendJoin();}
+if(!S.joined||!personById(S.meId)||now-S.lastHostAt>OFFLINE_AFTER){lastPingAt=now;sendJoin();}
 else sendPing();}
 var hc=hostConn();
 if(hc!==lastHostConnShown){lastHostConnShown=hc;renderAll();}}
 updateNet();
 resendPending(false);
+if(handWait&&now>handWait.deadline)finalizeHands(true);
+maybeFinishReclaim();
+maybeTakeover();
+checkJoinTimeout();
 },3000);
 
 /* ================= 网络消息 ================= */
-function sendJoin(){if(!S.kickedOut)publish({type:"join",name:S.meName});}
+function sendJoin(){
+if(S.kickedOut)return;
+if(reclaim){sendHostClaim();return;}
+var obj={type:"join",name:S.meName};
+/* 对局中回座时附上自己手牌（编码）：新房主若只有推算手牌，可据此纠正，绝不广播明文 */
+if(S.hostId&&(S.phase==="bidding"||S.phase==="playing")&&S.myHand.length)
+obj.hand=encodeHand(S.myHand,S.hostId);
+publish(obj);}
+function sendHostClaim(){
+if(!reclaim)return;
+var sent=publish({type:"hostClaim",name:S.meName,token:S.hostToken,epoch:reclaim.epoch},false);
+if(sent&&reclaim&&!reclaim.claimSentAt)reclaim.claimSentAt=Date.now();}
 function act(obj){
 if(obj.gameId==null)obj.gameId=S.gameId;
 if(S.isHost){obj.from=S.meId;handleHostNet(obj);}
 else{obj.id=uid();pendingActions[obj.id]={obj:obj,at:Date.now(),tries:0};publish(obj);}}
 function handleNet(m){
 try{
+if(m.type==="state"&&m.state&&handleStateConflict(m))return;
 if(m.from===S.meId&&m.type!=="msg")return;
 if(S.isHost)handleHostNet(m);else handleClientNet(m);
 }catch(e){/* 单条坏消息不能拖垮整页 */}}
+/* 双权威冲突裁决：任期高者胜；同任期比状态序号（新者胜），再比 hostId。
+   输家自动降为普通玩家并回原座位，赢家升任期广播，客人随之统一。 */
+function demoteToGuest(m){
+clearBotTimers();reclaim=null;handWait=null;deferredActions=[];
+S.isHost=false;S.needHands=false;
+var st=m.state||{};
+S.hostEpoch=st.hostEpoch||0;S.hostId=st.hostId||null;S.hostToken=null;
+S.hostKeyHash=st.hostKeyHash||"";S.lastStateSeq=0;S.joined=false;lastStateSig="";
+clearHostCred();
+handleClientNet(m);
+sendJoin();renderAll();}
+function handleStateConflict(m){
+var st=m.state,epoch=st.hostEpoch||0;
+if(reclaim&&st.hostId&&st.hostId!==S.meId&&epoch>=reclaim.epoch){
+/* 房间已被朋友接管（或本就是别人的房间）：按普通玩家加入，回原座位 */
+demoteToGuest(m);return true;}
+if(!S.isHost)return false;
+if(st.hostId===S.meId&&epoch>S.hostEpoch){demoteToGuest(m);return true;}
+if(st.hostId&&st.hostId!==S.meId&&epoch>=S.hostEpoch){
+var otherSeq=st.seq||0;
+if(epoch>S.hostEpoch||otherSeq>S.seq||(otherSeq===S.seq&&st.hostId>S.meId))
+demoteToGuest(m);
+else{S.hostEpoch=epoch+1;broadcastState();renderAll();}
+return true;}
+return false;}
 function newPlayer(id,name,bot){
 return{id:id,name:name,online:true,bot:!!bot,takeover:false,lastSeen:Date.now(),color:nextAvColor(),
 score:0,wins:0,cardCount:0,_connShown:"on"};}
 function publicPerson(p){return{id:p.id,name:p.name,online:p.online,bot:p.bot,takeover:!!p.takeover,
 conn:connOf(p),color:p.color,score:p.score,wins:p.wins,cardCount:p.cardCount};}
 function publicState(){
-return{phase:S.phase,hostId:S.hostId,gameId:S.gameId,seq:S.seq,
+return{phase:S.phase,hostId:S.hostId,hostEpoch:S.hostEpoch,hostKeyHash:S.hostKeyHash,needHands:!!S.needHands,gameId:S.gameId,seq:S.seq,
 players:S.players.map(publicPerson),
 waiting:S.waiting.map(publicPerson),
 landlordId:S.landlordId,bottom:S.bottomShown?S.bottom:[],bottomShown:S.bottomShown,
@@ -780,7 +861,8 @@ lastResult:S.lastResult,stats:S.stats};}
 function broadcastState(){
 if(!S.isHost||S.mode!=="online")return;
 S.seq++;lastBroadcastAt=Date.now();
-publish({type:"state",state:publicState()},false);}
+publish({type:"state",state:publicState()},false);
+saveHostCred(); /* 快照随每次广播更新，房主掉线重进可原样接回 */}
 function sendSync(toId){ /* 定向同步不递增序号，避免其他客人误判落后 */
 publish({type:"state",to:toId,state:publicState()},false);}
 function sendPrivate(toId){
@@ -793,7 +875,7 @@ hand:encodeHand(S._hands[toId]||[],toId)},false);}
 function sysMsg(text){
 var m={id:uid(),sys:true,text:text,ts:Date.now()};
 S.messages.push(m);if(S.messages.length>200)S.messages=S.messages.slice(-200);
-if(S.isHost&&S.mode==="online")publish({type:"msg",msg:m});
+if(S.isHost&&S.mode==="online")publish({type:"msg",epoch:S.hostEpoch,msg:m});
 renderMessages();}
 function banCheck(id,name){
 return S.kicked.filter(function(b){
@@ -829,7 +911,11 @@ var name=str(m.name,10)||"玩家";
 if(banCheck(m.from,name)){
 publish({type:"kicked",to:m.from,reason:"你已被房主移出房间，本局不能再加入"},false);return;}
 var seated=playerById(m.from);
-if(seated){touchPerson(seated);sendSync(m.from);sendPrivate(m.from);
+if(seated){
+if(seated.takeover||seated.bot){seated.bot=false;seated.takeover=false;
+sysMsg(seated.name+" 回来了，接回电脑托管的座位继续打");}
+touchPerson(seated);correctProvisionalHand(m);
+sendSync(m.from);sendPrivate(m.from);
 broadcastState();renderAll();return;}
 var waitingP=S.waiting.filter(function(x){return x.id===m.from;})[0];
 if(waitingP){touchPerson(waitingP);sendSync(m.from);broadcastState();renderAll();return;}
@@ -838,7 +924,10 @@ S.waiting.filter(function(x){return x.name===name;})[0];
 if(exist){
 if(connOf(exist)==="on"){
 publish({type:"full",to:m.from,reason:"这个昵称已经在房间里了，换个昵称再加入"},false);return;}
-transferId(exist,exist.id,m.from);touchPerson(exist);
+transferId(exist,exist.id,m.from);
+if(exist.takeover||exist.bot){exist.bot=false;exist.takeover=false;
+sysMsg(exist.name+" 回来了，接回电脑托管的座位继续打");}
+touchPerson(exist);correctProvisionalHand(m);
 sendSync(m.from);if(playerById(m.from))sendPrivate(m.from);
 broadcastState();renderAll();return;}
 if(S.phase==="lobby"){
@@ -852,7 +941,38 @@ publish({type:"full",to:m.from,reason:"等待补位的人太多了，换个房�
 S.waiting.push(newPlayer(m.from,name,false));
 sysMsg(name+" 加入了房间，等待下一局补位");
 sendSync(m.from);broadcastState();renderAll();}
+function correctProvisionalHand(m){
+if(!m.hand||!provisionalHands[m.from])return;
+var cards=decodeHand(m.hand,S.meId),p=playerById(m.from);
+if(!p||cards.length!==p.cardCount)return;
+var used={};S.playedIds.forEach(function(c){used[c]=1;});
+Object.keys(S._hands).forEach(function(id){
+if(id!==m.from&&!provisionalHands[id])
+(S._hands[id]||[]).forEach(function(c){used[c]=1;});});
+if(cards.some(function(c){return used[c];}))return;
+S._hands[m.from]=sortCards(cards);delete provisionalHands[m.from];
+if(Object.keys(provisionalHands).length)finalizeHands(true);}
 function handleHostNet(m){
+if(m.type==="hostClaim"){
+if(m.token&&hashToken(m.token)===S.hostKeyHash&&m.from!==S.meId){
+/* 同一建房凭据在另一台设备/页面回来：交还完整快照（含编码手牌） */
+var hands={};
+Object.keys(S._hands).forEach(function(id){hands[id]=encodeHand(S._hands[id],m.from);});
+publish({type:"hostHandover",to:m.from,epoch:S.hostEpoch,state:publicState(),
+hands:hands,bottom:S._bottom},false);
+}else{
+publish({type:"hostClaimReject",to:m.from,epoch:S.hostEpoch,hostId:S.hostId},false);
+sendSync(m.from);}
+return;}
+if(m.type==="handGive"){
+var hp=playerById(m.from);
+if(hp&&m.gameId===S.gameId){
+var hc=decodeHand(m.hand,S.meId);
+if(hc.length===hp.cardCount||S.phase==="lobby"){
+S._hands[m.from]=sortCards(hc);delete provisionalHands[m.from];
+if(handWait){delete handWait.expected[m.from];
+if(!Object.keys(handWait.expected).length)finalizeHands(false);}}}
+return;}
 if(m.type==="join"){hostJoin(m);return;}
 var p=personById(m.from);
 if(!p)return;
@@ -869,6 +989,10 @@ if(m.msg&&m.msg.sys)return; /* 客人不能伪造系统消息 */
 receiveChat(m);
 if(recovered){broadcastState();renderAll();}return;}
 if(m.type==="bid"||m.type==="play"||m.type==="pass"||m.type==="rematch"||m.type==="toLobby"){
+if(handWait&&(m.type==="bid"||m.type==="play"||m.type==="pass")){
+/* 手牌还没收集齐：动作先排队不 ack，客人会重发，收集齐后统一执行，不丢动作 */
+if(!deferredActions.some(function(x){return x.id===m.id;}))deferredActions.push(m);
+return;}
 publish({type:"ack",to:m.from,aid:m.id},false);
 if(m.gameId!=null&&Number(m.gameId)!==S.gameId)return; /* 上一局的迟到/重发动作，绝不串到新局 */
 if(m.type==="rematch"){requestRematch(m.from,Number(m.gameId));return;}
@@ -895,6 +1019,7 @@ function person(x){x=x||{};return{id:str(x.id,40),name:str(x.name,10),online:!!x
 bot:!!x.bot,takeover:!!x.takeover,conn:["on","weak","off"].indexOf(x.conn)>=0?x.conn:"off",
 color:AV_COLORS.indexOf(x.color)>=0?x.color:"#4361ee",
 score:num(x.score),wins:num(x.wins),cardCount:num(x.cardCount)};}
+st.hostEpoch=num(st.hostEpoch);st.hostKeyHash=str(st.hostKeyHash,40);st.needHands=!!st.needHands;st.seq=num(st.seq);
 st.players=Array.isArray(st.players)?st.players.map(person):[];
 st.waiting=Array.isArray(st.waiting)?st.waiting.map(person):[];
 ["gameId","currentBid","bidsMade","bidTurnIdx","turnIdx","passCount","bombCount"].forEach(function(k){st[k]=num(st[k]);});
@@ -920,9 +1045,35 @@ return{id:str(h&&h.id,40),cards:cards(h&&h.cards)};}):[]};}
 if(st.stats)st.stats={games:num(st.stats.games),landWins:num(st.stats.landWins),farmWins:num(st.stats.farmWins)};
 return st;}
 function handleClientNet(m){
+if(m.type==="hostClaim"){
+if(!S.joined||!S.hostId)return;
+if(m.from===S.hostId&&m.token&&hashToken(m.token)===S.hostKeyHash&&(m.epoch||0)===S.hostEpoch){
+/* 原房主回来了：回送当前状态快照+自己的手牌（编码），交还权威 */
+S.lastHostAt=Date.now();hostAbsentNotified=false;
+var nowH=Date.now();
+if(nowH-lastHandoverAt>2500){lastHandoverAt=nowH;
+publish({type:"hostHandover",to:m.from,epoch:S.hostEpoch,state:publicState(),
+hand:me()&&!me().bot?encodeHand(S.myHand,m.from):null},false);}
+}else if(S.hostKeyHash){
+publish({type:"hostClaimReject",to:m.from,epoch:S.hostEpoch,hostId:S.hostId},false);}
+return;}
+if(m.type==="hostHandover"){
+if(!reclaim||m.to!==S.meId)return;
+reclaim.handovers.push(m);
+if(m.hand)reclaim.hands[m.from]=decodeHand(m.hand,S.meId);
+if(m.hands)Object.keys(m.hands).forEach(function(id){
+reclaim.hands[id]=decodeHand(m.hands[id],S.meId);});
+if(m.bottom)reclaim.bottom=m.bottom;
+return;}
+if(m.type==="hostClaimReject"){
+if(!reclaim||m.to!==S.meId)return;
+fallbackToGuestJoin(m);return;}
 var hostTypes=["state","private","pong","ack","reject","full","kicked"];
-/* 已确立房主后，只认房主发的权威消息，防同房间他人伪造状态/踢人 */
-if(hostTypes.indexOf(m.type)>=0&&S.hostId&&m.from!==S.hostId)return;
+if(m.type==="state"){
+var ep=(m.state&&m.state.hostEpoch)||0;
+if(ep<S.hostEpoch)return; /* 旧任期房主的状态一律忽略，防双权威 */
+if(ep===S.hostEpoch&&S.hostId&&m.from!==S.hostId)return;}
+else if(hostTypes.indexOf(m.type)>=0&&S.hostId&&m.from!==S.hostId)return;
 if(["private","pong","ack","reject"].indexOf(m.type)>=0&&!S.hostId)return;
 if(m.from===S.hostId||hostTypes.indexOf(m.type)>=0)
 S.lastHostAt=Date.now(); /* 房主任一消息都算房主在线 */
@@ -938,12 +1089,18 @@ var sigObj={};Object.keys(st).forEach(function(k){if(k!=="seq")sigObj[k]=st[k];}
 var sig=JSON.stringify(sigObj);
 if(sig===lastStateSig&&S.phase===st.phase)return;
 lastStateSig=sig;
-["phase","hostId","gameId","players","waiting","landlordId","bottom","bottomShown","currentBid",
+["phase","hostId","hostEpoch","hostKeyHash","needHands","gameId","players","waiting","landlordId","bottom","bottomShown","currentBid",
 "highestBidder","bidsMade","bidTurnIdx","turnIdx","lastPlay","passCount","bombCount",
 "playedIds","lastActions","winnerSide","lastResult","stats"].forEach(function(k){S[k]=st[k];});
 if(!S.waiting)S.waiting=[];
 if(S.phase==="lobby"||S.phase==="bidding"){selected={};hintList=[];}
-renderAll();return;}
+renderAll();
+/* 新房主接管/原房主接回后收集手牌：只交自己的手牌（编码），不涉及他人 */
+if(S.needHands&&me()&&!me().bot&&contributedEpoch!==S.hostEpoch){
+contributedEpoch=S.hostEpoch;
+publish({type:"handGive",to:S.hostId,gameId:S.gameId,
+hand:encodeHand(S.myHand,S.hostId)},false);}
+return;}
 if(m.type==="private"){
 if(m.to!==S.meId)return;
 if(m.gameId!=null&&m.gameId<S.gameId)return;
@@ -971,7 +1128,7 @@ if(m.to!==S.meId)return;
 toast(m.reason||"进不了这个房间");
 leaveToHome(true);return;}
 if(m.type==="msg"){
-if(m.msg&&m.msg.sys&&S.hostId&&m.from!==S.hostId)return;
+if(m.msg&&m.msg.sys&&S.hostId&&m.from!==S.hostId&&(m.epoch||0)<=S.hostEpoch)return;
 receiveChat(m);return;}}
 function receiveChat(m){
 var msg=m.msg;if(!msg||!msg.id)return;
@@ -985,6 +1142,140 @@ msg.text=str(msg.text,120);}
 S.messages.push(msg);
 if(S.messages.length>200)S.messages=S.messages.slice(-200);
 renderMessages();}
+
+/* ================= 房主接管 / 恢复 / 加入超时 ================= */
+function takeoverCandidates(){
+var seated=S.players.filter(function(p){return !p.bot&&p.id!==S.hostId;});
+if(seated.length)return seated;
+return S.waiting.filter(function(p){return !p.bot&&p.id!==S.hostId;});}
+function maybeTakeover(){
+if(S.mode!=="online"||S.isHost||reclaim||!S.joined||!S.hostId||S.hostId===S.meId)return;
+var absent=Date.now()-S.lastHostAt;
+if(absent>OFFLINE_AFTER&&!hostAbsentNotified){
+hostAbsentNotified=true;
+toast("房主已离线，若长时间不回来，最早在线的玩家会自动接管，房间不会卡死");
+renderAll();}
+var cands=takeoverCandidates(),rank=-1;
+cands.forEach(function(p,i){if(p.id===S.meId)rank=i;});
+if(rank<0)return;
+if(absent>=TAKEOVER_AFTER+rank*10000)assumeTakeover();}
+function assumeTakeover(){
+prevHostId=S.hostId;
+S.hostEpoch=(S.hostEpoch||0)+1;S.hostId=S.meId;S.isHost=true;
+S.hostToken=genToken();S.hostKeyHash=hashToken(S.hostToken);
+S.seq=Math.max(S.seq||0,S.lastStateSeq||0);S.joined=true;S.lastHostAt=Date.now();
+hostAbsentNotified=false;clearBotTimers();
+var prev=playerById(prevHostId);
+if(prev){prev.online=false;prev._connShown="off";
+if(S.phase!=="lobby"){prev.bot=true;prev.takeover=true;prev.lastSeen=0;}}
+S._hands={};provisionalHands={};
+if(me()&&(S.phase==="bidding"||S.phase==="playing"))S._hands[S.meId]=sortCards(S.myHand);
+var expected={};
+if(S.phase==="bidding"||S.phase==="playing")
+S.players.forEach(function(p){
+if(!p.bot&&p.id!==S.meId&&p.id!==prevHostId&&p.conn!=="off")expected[p.id]=1;});
+S.needHands=Object.keys(expected).length>0;
+handWait=S.needHands?{expected:expected,deadline:Date.now()+4000}:null;
+sysMsg("房主长时间没回来，"+S.meName+" 已接管房主，房间和对局继续；原房主回来可回原座位");
+broadcastState();renderAll();
+if(!S.needHands)finalizeHands(true);}
+function finalizeHands(force){
+if(S.phase!=="bidding"&&S.phase!=="playing"){
+S.needHands=false;handWait=null;deferredActions=[];scheduleBot();return true;}
+if(handWait&&!force&&Object.keys(handWait.expected).length)return false;
+var used={};
+S.playedIds.forEach(function(c){used[c]=1;});
+Object.keys(S._hands).forEach(function(id){
+if(!provisionalHands[id])(S._hands[id]||[]).forEach(function(c){used[c]=1;});});
+var remaining=fullDeck().filter(function(c){return !used[c];});
+/* 缺失手牌（如原房主座位）由剩余牌推算：与已知手牌/已出牌严格不重叠；
+   叫地主阶段底牌未明，剩余牌在缺失座位与底牌间分配，信息上等价 */
+S.players.forEach(function(p){
+if(S._hands[p.id]&&!provisionalHands[p.id])return;
+S._hands[p.id]=sortCards(remaining.splice(0,p.cardCount));
+provisionalHands[p.id]=true;});
+if(S.bottomShown)S._bottom=sortCards(S.bottom);
+else if(!S._bottom||S._bottom.length!==3)S._bottom=remaining.splice(0,3);
+S.needHands=false;handWait=null;
+S.players.forEach(function(p){if(!p.bot)sendPrivate(p.id);});
+broadcastState();renderAll();scheduleBot();
+var queued=deferredActions;deferredActions=[];
+queued.forEach(function(m){handleHostNet(m);});
+return true;}
+function maybeFinishReclaim(){
+if(!reclaim||!reclaim.claimSentAt)return;
+if(Date.now()-reclaim.claimSentAt<3500)return;
+if(reclaim.cred.state||reclaim.handovers.length){assumeReclaimedHost();return;}
+reclaim.failed=true;reclaim.claimSentAt=Date.now(); /* 继续探活，但状态明确显示，不无限转圈 */
+toast("还没联系上房间里的朋友，正在重试；也可以点「重新加入」");
+renderAll();}
+function assumeReclaimedHost(){
+var cred=reclaim.cred,best=cred.state||null;
+reclaim.handovers.forEach(function(h){
+if(h.state&&(!best||(h.state.seq||0)>(best.seq||0)))best=h.state;});
+var hands={};
+if(cred._hands&&(!best||best===cred.state))
+Object.keys(cred._hands).forEach(function(id){hands[id]=cred._hands[id];});
+Object.keys(reclaim.hands).forEach(function(id){hands[id]=reclaim.hands[id];});
+var bottom=reclaim.bottom||cred._bottom||[];
+var epoch=Math.max(cred.epoch||0,best?(best.hostEpoch||0):0)+1;
+reclaim=null;clearBotTimers();
+if(best)applyPublicState(best);
+S._hands=hands;S._bottom=bottom;S._handSeq=cred._handSeq||{};
+S.kicked=cred.kicked||[];settlementClaimedFor=cred.settlementClaimedFor!=null?cred.settlementClaimedFor:-1;
+S.hostEpoch=epoch;S.hostId=S.meId;S.isHost=true;S.joined=true;S.lastHostAt=Date.now();
+S.seq=Math.max(S.seq||0,S.lastStateSeq||0);
+provisionalHands={};
+var mySeat=me();
+if(mySeat){mySeat.bot=false;mySeat.takeover=false;touchPerson(mySeat);}
+S.myHand=sortCards(S._hands[S.meId]||[]);
+S.handSeqMine=S._handSeq[S.meId]||0;
+var expected={};
+if(S.phase==="bidding"||S.phase==="playing")
+S.players.forEach(function(p){
+if(!p.bot&&p.id!==S.meId&&!S._hands[p.id]&&connOf(p)!=="off")expected[p.id]=1;});
+S.needHands=Object.keys(expected).length>0;
+handWait=S.needHands?{expected:expected,deadline:Date.now()+4000}:null;
+sysMsg("房主 "+S.meName+" 回来了，已恢复房主身份和原座位，继续！");
+broadcastState();renderAll();
+if(!S.needHands)finalizeHands(true);}
+function fallbackToGuestJoin(info){
+var entered=reclaim?reclaim.enteredName:S.meName;
+var transferred=info&&(info.epoch||0)>(reclaim?reclaim.epoch:0);
+reclaim=null;clearHostCred();
+S.hostId=null;S.hostEpoch=0;S.hostToken=null;S.hostKeyHash="";S.needHands=false;
+S.players=[];S.waiting=[];S.phase="lobby";S.joined=false;S.lastStateSeq=0;lastStateSig="";
+if(!transferred&&entered)S.meName=entered;
+joinStartedAt=Date.now();joinTimeoutNotified=false;
+toast(transferred?"房间已由朋友接管，你按普通玩家重新入座":"房主身份对不上，已按普通玩家重新加入");
+sendJoin();renderAll();}
+function checkJoinTimeout(){
+if(S.mode!=="online"||S.isHost||S.joined||S.phase!=="lobby"||!joinStartedAt)return;
+if(Date.now()-joinStartedAt>JOIN_TIMEOUT&&!joinTimeoutNotified){
+joinTimeoutNotified=true;
+toast("还没连上房主：可能房间号不对或房主已退出。已在自动重试，也可点「重新加入」");
+renderAll();}}
+function renderHostStatus(){
+var joinEl=$("join-status"),retry=$("btn-join-retry");
+var jtxt="",showRetry=false;
+if(reclaim){
+jtxt=reclaim.failed?
+"还没联系上房间里的朋友，正在自动重试恢复房主身份…也可以点「重新加入」再试，或离开房间核对房间号。":
+"正在恢复你的房主身份和原座位…已向房间里的朋友确认，几秒内自动接回；若房间已由朋友接管，会自动按普通玩家入座。";
+showRetry=!!reclaim.failed;}
+else if(S.mode==="online"&&!S.isHost&&!S.joined&&S.phase==="lobby"){
+if(joinStartedAt&&Date.now()-joinStartedAt>JOIN_TIMEOUT){
+jtxt="还没连上房主：可能房间号不对、房主已退出，或网络不通。已在自动重试，你也可以点「重新加入」再试，或离开房间核对房间号。";
+showRetry=true;}
+else jtxt="正在加入房间…正在联系房主，稍等几秒。";}
+if(joinEl){joinEl.textContent=jtxt;joinEl.classList.toggle("hidden",!jtxt);}
+if(retry)retry.classList.toggle("hidden",!showRetry);
+var htxt="";
+if(S.needHands)htxt="正在收集手牌恢复对局…几秒内自动继续，先别退出。";
+else if(S.mode==="online"&&!S.isHost&&S.joined&&hostConn()==="off")
+htxt="房主已离线。房主回来可自动恢复；若长时间不回来，最早在线的玩家会自动接管房主继续，房间和对局不会卡死。";
+["host-status-lobby","host-status-game"].forEach(function(id){
+var el=$(id);if(el){el.textContent=htxt;el.classList.toggle("hidden",!htxt);}});}
 
 /* ================= 房主游戏逻辑 ================= */
 function hostStartGame(source,fromGameId){
@@ -1177,7 +1468,7 @@ hostToLobby();return true;}
 
 /* ================= 电脑玩家 ================= */
 function scheduleBot(){
-if(!S.isHost)return;
+if(!S.isHost||handWait)return;
 var cur=S.phase==="bidding"?bidPlayer():(S.phase==="playing"?turnPlayer():null);
 if(!cur||!cur.bot)return;
 var gid=S.gameId,phase=S.phase,turnIdx=S.phase==="bidding"?S.bidTurnIdx:S.turnIdx;
@@ -1294,7 +1585,7 @@ $("btn-addbot").classList.toggle("hidden",!(S.isHost&&S.mode==="online"&&S.playe
 $("lobby-wait").classList.toggle("hidden",S.isHost);
 $("lobby-kick-hint").classList.toggle("hidden",!(S.isHost&&S.mode==="online"));
 bindKickButtons($("lobby-seats"));
-renderWaiting("lobby-waiting");}
+renderWaiting("lobby-waiting");renderHostStatus();}
 function renderGame(){
 $("game-room-label").textContent=S.mode==="single"?"· 单机练习":"· 房间 "+S.room;
 /* 底牌 + 倍数 */
@@ -1348,12 +1639,13 @@ waitMe?'<div class="av" style="background:'+esc(waitMe.color)+'">'+esc(initialOf
 '</div><div class="nm">'+esc(waitMe.name)+'（你）</div><span class="role">等待补位</span>':"";
 $("my-act").innerHTML=myp?actionHTML(myp):
 '<span class="acttext" style="color:#8fb8a2;font-size:14px;font-weight:400">下一局开始时自动补位入座</span>';
-renderActions();renderHand();renderCounter();
+renderActions();renderHand();renderCounter();renderHostStatus();
 if(S.phase==="finished"&&S.lastResult&&me()&&resultShownFor!==S.gameId){
 resultShownFor=S.gameId;showResult();}
 if(S.phase!=="finished")$("modal-result").classList.add("hidden");}
 function renderActions(){
 var row=$("action-row"),html="";
+if(S.needHands){row.innerHTML='<button class="btn-pass" disabled>正在恢复对局…</button>';return;}
 if(S.phase==="bidding"&&bidPlayer()&&bidPlayer().id===S.meId){
 for(var v=1;v<=3;v++)
 html+='<button class="btn-bid" data-bid="'+v+'"'+(v<=S.currentBid?" disabled":"")+'>'+v+' 分</button>';
@@ -1498,15 +1790,18 @@ S=newState();S.meId=keepId;S.meName=keepName;
 S.mode=mode;S.room=room;S.isHost=isHost;S.phase="lobby";
 seenIds={};seenQueue=[];pendingActions={};selected={};hintList=[];resultShownFor=-1;
 settlementClaimedFor=-1;rematchSentFor=-1;redealForGame=-1;startingGame=false;
-lastHandSig="";lastStateSig="";lastPingAt=0;lastBroadcastAt=0;lastHostConnShown="on";}
+lastHandSig="";lastStateSig="";lastPingAt=0;lastBroadcastAt=0;lastHostConnShown="on";
+reclaim=null;joinStartedAt=Date.now();joinTimeoutNotified=false;hostAbsentNotified=false;
+handWait=null;deferredActions=[];provisionalHands={};contributedEpoch=-1;prevHostId=null;}
 function createRoom(){
 var name=$("inp-name").value.trim();
 if(!name){toast("先填个昵称");return;}
 S.meName=name;
 var room=String(Math.floor(100000+Math.random()*900000));
 resetForRoom("online",room,true);
-S.hostId=S.meId;
+S.hostId=S.meId;S.hostEpoch=1;S.hostToken=genToken();S.hostKeyHash=hashToken(S.hostToken);
 S.players=[newPlayer(S.meId,name,false)];
+saveHostCred();
 connectBrokers();renderAll();renderMessages();}
 function joinRoom(){
 var name=$("inp-name").value.trim();
@@ -1514,19 +1809,34 @@ var room=$("inp-room").value.trim();
 if(!name){toast("先填个昵称");return;}
 if(!/^\d{6}$/.test(room)){toast("房间号是 6 位数字");return;}
 S.meName=name;
+var cred=loadHostCred(room);
 resetForRoom("online",room,false);
+if(cred){
+/* 本机是这个房间的原房主：恢复身份探活，客人回送快照交还权威，不再卡「正在加入」 */
+S.meId=cred.hostId;S.meName=cred.name||name;
+S.hostId=cred.hostId;S.hostEpoch=cred.epoch||0;
+S.hostToken=cred.token;S.hostKeyHash=hashToken(cred.token);
+if(cred.state&&cred.state.players)
+S.players=cred.state.players.map(function(x){return restorePerson(x,x.id===S.meId);});
+reclaim={cred:cred,epoch:cred.epoch||0,startedAt:Date.now(),claimSentAt:0,
+handovers:[],hands:{},bottom:null,enteredName:name,failed:false};
+connectBrokers();renderAll();renderMessages();
+toast("检测到你是这个房间的房主，正在恢复房主身份和原座位…");
+return;}
 connectBrokers();renderAll();renderMessages();
 toast("正在入座…如果一直没进去，检查房间号");}
 function startSingle(){
 var name=$("inp-name").value.trim()||"我";
 S.meName=name;
 resetForRoom("single","",true);
-S.hostId=S.meId;
+S.hostId=S.meId;S.hostEpoch=1;
 S.players=[newPlayer(S.meId,name,false)];
 BOT_NAMES.forEach(function(n,i){S.players.push(newPlayer("bot"+i,n,true));});
 renderAll();renderMessages();
 hostStartGame("single");}
 function leaveToHome(suppressLeave){
+if(S.isHost)clearHostCred(); /* 主动离开：放弃房主凭据，客人将自动接管 */
+reclaim=null;joinStartedAt=0;
 if(!suppressLeave&&S.mode==="online"&&S.room&&!S.isHost)publish({type:"leave"},false);
 clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
 clients=[];outQueue=[];
@@ -1570,6 +1880,11 @@ var id=kickTargetId;closeKick();if(id)hostKick(id,"lobby");});
 
 /* ================= 事件绑定 ================= */
 $("btn-create").addEventListener("click",createRoom);
+$("btn-join-retry").addEventListener("click",function(){
+joinStartedAt=Date.now();joinTimeoutNotified=false;
+if(reclaim){reclaim.failed=false;reclaim.claimSentAt=0;}
+forceReconnect();sendJoin();renderAll();
+toast(reclaim?"正在重新恢复房主身份…":"正在重新加入房间…");});
 $("btn-join").addEventListener("click",joinRoom);
 $("btn-single").addEventListener("click",startSingle);
 $("btn-start").addEventListener("click",function(){if(S.isHost)hostStartGame("lobby");});

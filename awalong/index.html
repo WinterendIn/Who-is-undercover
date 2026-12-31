@@ -414,6 +414,15 @@ table.rules-table th{color:var(--gold);font-size:13px}
 <button class="btn-ghost" id="kick-cancel" style="margin-top:10px;width:100%">取消</button>
 </div>
 </div>
+<div class="modal hidden" id="modal-join">
+<div class="box">
+<h2 id="join-title">还没连上房间</h2>
+<p class="sub" id="join-desc"></p>
+<button class="btn-main" id="join-primary" style="margin-top:12px"></button>
+<button class="btn-ghost" id="join-retry" style="margin-top:10px;width:100%">重试连接</button>
+<button class="btn-ghost" id="join-leave" style="margin-top:10px;width:100%">返回首页</button>
+</div>
+</div>
 <div id="toast" class="hidden"></div>
 <script>
 "use strict";
@@ -436,9 +445,20 @@ minion:{name:"爪牙",side:"evil",desc:"你是莫德雷德的爪牙。混进队�
 var BOT_NAMES=["电脑·兰斯洛特","电脑·高文","电脑·加拉哈德","电脑·珀西瓦里","电脑·崔斯坦","电脑·贝德维尔","电脑·凯","电脑·加雷斯","电脑·兰马洛克"];
 var PHASES=["lobby","reveal","propose","vote","voteResult","mission","missionResult","assassinate","finished"];
 
+/* 房主掉线恢复:建房凭据+房主私有快照(身份/投票/出牌)只存房主本机;客人只存自己的身份 */
+function lsGet(k){try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function lsDel(k){try{localStorage.removeItem(k);}catch(e){}}
+function hashStr(t){var h1=0x811c9dc5,h2=5381;t=String(t);for(var i=0;i<t.length;i++){h1^=t.charCodeAt(i);h1=Math.imul(h1,0x01000193)>>>0;h2=((h2*33)^t.charCodeAt(i))>>>0;}return h1.toString(36)+"."+h2.toString(36);}
+function hostCredKey(room){return "winter_avalon_host_"+room;}
+function guestSnapKey(room){return "winter_avalon_guest_"+room;}
+var DEV_ID=(function(){var d=lsGet("winter_avalon_dev");if(!d||typeof d!=="string"){d="d"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);lsSet("winter_avalon_dev",d);}return d;})();
+var DEV_HASH=hashStr(DEV_ID);
+var peerLastSeen={},joinWatchdogId=0,joinPrimaryFn=null,lastGuestSaveAt=0,lastClaimKey="";
 var S=null;
 function newState(){return{mode:"online",room:"",meId:"p"+Math.random().toString(36).slice(2,10),meName:"",
 isHost:false,hostId:null,phase:"home",players:[],settings:{mordred:false,oberon:false},
+hostEpoch:0,hostTokenHash:null,_hostToken:null,_reclaim:null,_guestSnap:null,_yieldUntil:0,_hostAliveAt:0,rolesComplete:true,_preloadedGameId:-1,
 gameId:0,quest:0,leaderIdx:0,rejects:0,team:[],readyIds:[],votedIds:[],submittedIds:[],
 questResults:[],lastVote:null,lastMission:null,winner:null,winReason:"",assassinTarget:null,revealRoles:null,
 stats:{games:0,goodWins:0,evilWins:0},
@@ -528,7 +548,7 @@ entry.client.on("close",function(){entry.connected=false;updateNet();});
 entry.client.on("offline",function(){entry.connected=false;updateNet();});
 entry.client.on("error",function(){entry.connected=false;updateNet();});}
 function publish(obj,queueIfOffline){
-obj.id=obj.id||uid();obj.from=S.meId;obj.ts=Date.now();
+obj.id=obj.id||uid();obj.from=S.meId;obj.ts=Date.now();obj.dev=DEV_HASH;
 var payload=JSON.stringify(obj),sent=false;
 var qos=(obj.type==="ping"||obj.type==="state")?0:1;
 clients.forEach(function(c){if(c.connected){try{c.client.publish(topic(),payload,{qos:qos});sent=true;}catch(e){}}});
@@ -570,29 +590,194 @@ publish({type:"ping"},false);
 if(S.joined&&me()&&!S.myRole&&["reveal","propose","vote","mission","assassinate"].indexOf(S.phase)>=0)
 publish({type:"syncReq"},false); /* 身份消息丢了就主动向房主补要，不干等 */
 updateNet();
-if(S.joined&&Date.now()-S.lastHostAt>20000){forceReconnect();}}
+maybeTakeover();
+if(S.joined&&S.lastHostAt&&Date.now()-S.lastHostAt>20000&&Date.now()-S.lastHostAt<50000){forceReconnect();}}
 },6000);
 
 /* ================= 网络消息 ================= */
-function sendJoin(){publish({type:"join",name:S.meName});}
+function sendJoin(){var m={type:"join",name:S.meName};
+if(S._reclaim&&S._reclaim.token&&!S.isHost)m.hostToken=S._reclaim.token;publish(m);}
 function act(obj){ /* 玩家动作：房主本地直达，其他人发给房主 */
 if(S.isHost){obj.from=S.meId;handleHostNet(obj);}
 else publish(obj);}
 function handleNet(m){
 if(m.from===S.meId&&m.type!=="msg")return;
+if(m.from)peerLastSeen[m.from]=Date.now();
+if(S.hostId&&m.from===S.hostId&&S.mode==="online")S.lastHostAt=Date.now();
+if(m.type==="hostAlive"&&m.to===S.meId){S._hostAliveAt=Date.now();
+toast("房间已有房主在线；若这是你另一个页面，关掉旧页面即可");return;}
+if(m.type==="hostReturn"&&m.to===S.meId&&!S.isHost&&m.state){
+becomeHostFromSnap({state:m.state,messages:m.messages,priv:null,claimFrom:m.from,claimRole:m.claimRole,claimGameId:m.claimGameId},"return");return;}
+if(m.type==="roleClaimReq"&&(!m.to||m.to===S.meId)){sendRoleClaim(m.from);return;}
+if((m.type==="state"||m.type==="sync")&&m.state&&S.mode==="online"){
+var ep=m.state.hostEpoch||0;
+if(ep<(S.hostEpoch||0))return; /* 旧任期房主迟到状态不接受 */
+if(S.isHost&&m.state.hostId&&m.state.hostId!==S.meId&&
+(ep>(S.hostEpoch||0)||(ep===(S.hostEpoch||0)&&typeof m.state.seq==="number"&&m.state.seq>S.seq))){
+/* 已有新房主接管:旧房主立即退位清私有权威,按原座位入座,不双权威 */
+S.isHost=false;S._roles={};S._votes={};S._cards={};S._assassinId=null;
+if(m.type==="sync"&&m.to===S.meId)S.messages=sanMessages(m.messages);
+applyState(m.state);toast("房间已由新房主接管，你按原座位继续");sendJoin();return;}}
+if(!S.isHost&&m.type==="join"){
+/* 原房主带建房凭据重进且房主已沉默:回送公开快照+仅我自己的身份交还权威,不广播他人身份 */
+if(m.hostToken&&S.hostTokenHash&&hashStr(m.hostToken)===S.hostTokenHash&&S.joined){
+var silent=!S.lastHostAt||Date.now()-S.lastHostAt>15000;
+if(silent){S._yieldUntil=Date.now()+30000;
+publish({type:"hostReturn",to:m.from,state:publicState(),messages:S.messages.slice(-80),
+claimRole:(S.phase==="lobby"?null:S.myRole),claimGameId:S.gameId});
+toast("房主已回来，正在把房间交还给房主…");}}
+return;}
 if(S.isHost)handleHostNet(m);else handleClientNet(m);}
-function newPlayer(id,name,bot){
-return{id:id,name:name,online:true,bot:!!bot,lastSeen:Date.now(),color:nextAvColor(),wins:0};}
+function sendRoleClaim(toId){
+if(!S.myRole||S.phase==="lobby"||S.phase==="finished")return;
+publish({type:"roleClaim",to:toId,role:S.myRole,gameId:S.gameId},false);}
+function rolesAreComplete(){
+if(S.phase==="lobby"||S.phase==="finished")return true;
+return activePlayers().every(function(p){return p.bot||!!S._roles[p.id];});}
+function collectRoleClaim(m){
+if(typeof m.gameId==="number"&&m.gameId!==S.gameId)return;
+var p=playerById(m.from);if(!p||p.kicked||!ROLES[m.role])return;
+if(S._roles[m.from]===m.role)return;
+S._roles[m.from]=m.role;
+if(m.role==="assassin")S._assassinId=m.from;
+if(rolesAreComplete()&&!S._rolesClaimDone){
+S._rolesClaimDone=true;
+var dealt=S.players.map(function(x){return S._roles[x.id]||x.kickedRole;}).filter(Boolean).sort().join(",");
+var expect="";try{expect=buildDeck(S.players.length).sort().join(",");}catch(e){}
+if(dealt===expect){sysMsg("身份已向新房主确认完毕，各自视野已恢复，继续对局。","good");
+S.players.forEach(function(x){if(!x.bot)sendPrivate(x.id);});}
+else sysMsg("身份确认与本局牌堆对不上，保留各自原来的视野继续对局。");}
+broadcastState();renderAll();}
+function saveHostSnap(){
+if(S.mode!=="online"||!S.isHost||!S._hostToken)return;
+lsSet(hostCredKey(S.room),{token:S._hostToken,nick:S.meName,epoch:S.hostEpoch,ts:Date.now(),
+snap:{state:publicState(),messages:S.messages.slice(-80),transitionDoneForGame:transitionDoneForGame,
+priv:{_roles:S._roles,_votes:S._votes,_cards:S._cards,_assassinId:S._assassinId,_kickedNames:S._kickedNames}}});}
+function saveGuestSnap(force){
+if(S.mode!=="online"||S.isHost||!S.joined||!S.room)return;
+var now=Date.now();if(!force&&now-lastGuestSaveAt<4000)return;lastGuestSaveAt=now;
+lsSet(guestSnapKey(S.room),{nick:S.meName,epoch:S.hostEpoch,ts:now,
+snap:{state:publicState(),messages:S.messages.slice(-80),
+myRole:S.phase==="lobby"?null:S.myRole,myVision:S.myVision,myVisionLabel:S.myVisionLabel}});}
+function becomeHostFromSnap(snap,why){
+if(!snap||!snap.state||S.mode!=="online")return false;
+var st=snap.state,oldHostId=st.hostId,myOldId=null,i;
+var seat=(st.players||[]).filter(function(p){return p.dev&&p.dev===DEV_HASH;})[0]||
+(st.players||[]).filter(function(p){return p.name===S.meName&&!p.bot;})[0];
+if(seat)myOldId=seat.id;
+var keepRole=S.myRole||snap.myRole||null,keepVision=S.myVision&&S.myVision.length?S.myVision:(snap.myVision||[]),
+keepLabel=S.myVisionLabel||snap.myVisionLabel||"";
+/* 交还的是客人公开快照时,合并房主本机私有快照(身份/投票/出牌),不靠猜 */
+if(!snap.priv&&S._reclaim&&S._reclaim.snap&&S._reclaim.snap.priv&&
+S._reclaim.snap.state&&S._reclaim.snap.state.gameId===st.gameId&&
+(S._reclaim.snap.state.hostEpoch||0)===(st.hostEpoch||0))
+snap=Object.assign({},snap,{priv:S._reclaim.snap.priv});
+lastSeq=-1;S.isHost=false;applyState(st);
+S.isHost=true;S.joined=true;
+S.hostEpoch=Math.max(S.hostEpoch||0,st.hostEpoch||0)+1;
+S.hostId=S.meId;S._hostToken="t"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);
+S.hostTokenHash=hashStr(S._hostToken);S._reclaim=null;S._yieldUntil=0;S.lastHostAt=Date.now();
+if(snap.messages)S.messages=sanMessages(snap.messages);
+transitionDoneForGame=typeof snap.transitionDoneForGame==="number"?snap.transitionDoneForGame:-1;
+seenTransitionReqs={};rematchPendingForGame=-1;
+function remap(id){return id&&id===myOldId?S.meId:id;}
+S.team=S.team.map(remap);S.readyIds=S.readyIds.map(remap);
+S.votedIds=S.votedIds.map(remap);S.submittedIds=S.submittedIds.map(remap);
+var mine=me();
+if(!mine&&myOldId){var op=playerById(myOldId);if(op){op.id=S.meId;op.name=S.meName;op.dev=DEV_HASH;mine=op;}}
+if(!mine){mine=newPlayer(S.meId,S.meName,false,DEV_HASH);
+if(S.phase==="lobby")S.players.push(mine);else S.spectators.push(mine);}
+mine.online=true;mine.lastSeen=Date.now();
+S.players.concat(S.spectators).forEach(function(p){
+if(p.id!==S.meId){var seen=peerLastSeen[p.id];
+p.online=!!(seen&&Date.now()-seen<20000);p.lastSeen=seen||0;}
+if(oldHostId&&p.id===oldHostId&&p.id!==S.meId)p.online=false;});
+if(snap.priv){
+S._roles={};Object.keys(snap.priv._roles||{}).forEach(function(k){S._roles[remap(k)]=snap.priv._roles[k];});
+S._votes={};Object.keys(snap.priv._votes||{}).forEach(function(k){S._votes[remap(k)]=snap.priv._votes[k];});
+S._cards={};Object.keys(snap.priv._cards||{}).forEach(function(k){S._cards[remap(k)]=snap.priv._cards[k];});
+S._assassinId=remap(snap.priv._assassinId||null);S._kickedNames=snap.priv._kickedNames||{};
+S._rolesClaimDone=rolesAreComplete();
+}else{
+/* 接管/交还且无房主私有快照:身份只向每位玩家本人私下确认,不广播;本轮投票/出牌重来 */
+S._roles={};S._votes={};S._cards={};S._assassinId=null;S._kickedNames={};S._rolesClaimDone=false;
+if(keepRole&&S.phase!=="lobby"){S._roles[S.meId]=keepRole;if(keepRole==="assassin")S._assassinId=S.meId;}
+if(snap.claimFrom&&snap.claimRole&&ROLES[snap.claimRole]&&snap.claimGameId===S.gameId){
+S._roles[snap.claimFrom]=snap.claimRole;if(snap.claimRole==="assassin")S._assassinId=snap.claimFrom;}
+if(S.phase==="vote"){S.votedIds=[];myVote=null;}
+if(S.phase==="mission"){S.submittedIds=[];myCard=null;}}
+S.myRole=(S._roles[S.meId]||keepRole||null);
+if(S.myRole&&keepVision.length){S.myVision=keepVision;S.myVisionLabel=keepLabel;}
+if(S._roles[S.meId])sendPrivate(S.meId);
+lsDel(guestSnapKey(S.room));
+sysMsg(why==="takeover"
+?("房主长时间未回来，已由 "+S.meName+" 接管房间，座位和进度保留。原房主回来将按原座位入座。")
+:("房主 "+S.meName+" 已重新连接，恢复房主身份，座位和进度保留，继续对局。"),"good");
+if(!snap.priv&&S.phase!=="lobby"&&S.phase!=="finished")
+sysMsg("身份正在向每位玩家本人私下确认（不会广播）；"+(S.phase==="vote"?"本轮投票请重新投。":S.phase==="mission"?"本轮任务出牌请重新出。":"确认完即可继续。"));
+toast(why==="takeover"?"已接管房间，继续对局":"房主身份已恢复，继续对局");
+broadcastState();renderAll();renderMessages(true);
+if(!rolesAreComplete())publish({type:"roleClaimReq",to:null,gameId:S.gameId},false);
+botSchedule();return true;}
+function maybeTakeover(){
+/* 房主沉默超 50 秒(已过防假掉线阈值):最早在线的在座玩家自动接管,其余按座位顺序延后,防双权威 */
+if(S.mode!=="online"||S.isHost||!S.joined||!me()||S.phase==="home")return;
+if(Date.now()<(S._yieldUntil||0)||!S.lastHostAt)return;
+var silent=Date.now()-S.lastHostAt;if(silent<50000)return;
+var cands=activePlayers().filter(function(p){
+return !p.bot&&p.id!==S.hostId&&(p.id===S.meId||(peerLastSeen[p.id]&&Date.now()-peerLastSeen[p.id]<20000));});
+var rank=-1;for(var i=0;i<cands.length;i++)if(cands[i].id===S.meId)rank=i;
+if(rank<0||silent<50000+rank*10000)return;
+becomeHostFromSnap({state:publicState(),messages:S.messages.slice(-80),priv:null},"takeover");}
+function resumeFromCred(){
+if(S.isHost||S.joined||!S._reclaim||!S._reclaim.snap)return false;
+return becomeHostFromSnap(S._reclaim.snap,"return");}
+function createHere(){
+if(S.mode!=="online"||S.isHost)return false;
+if(S._reclaim&&S._reclaim.snap)return resumeFromCred();
+if(S._guestSnap&&S._guestSnap.snap){var gs=S._guestSnap.snap;
+S.myRole=gs.myRole||S.myRole;S.myVision=gs.myVision||[];S.myVisionLabel=gs.myVisionLabel||"";
+return becomeHostFromSnap(gs,"takeover");}
+var keepId=S.meId,name=S.meName,room=S.room;
+S=newState();S.meId=keepId;S.meName=name;S.room=room;S.mode="online";
+S.isHost=true;S.hostId=S.meId;S.phase="lobby";S.joined=true;S.hostEpoch=1;
+S._hostToken="t"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);
+S.hostTokenHash=hashStr(S._hostToken);
+S.players=[newPlayer(S.meId,name,false,DEV_HASH)];
+lastSeq=-1;peerLastSeen={};
+sysMsg("房间 "+room+" 暂无人应答，已由你以同一房间号创建房间，把房间号发到群里等人入座（5-10 人）。");
+toast("已以房间号 "+room+" 创建房间");
+broadcastState();renderAll();renderMessages(true);return true;}
+function showJoinTimeout(){
+if(S.mode!=="online"||S.isHost||S.joined)return;
+var primary,label;
+if(S._reclaim&&S._reclaim.snap){label="恢复房主身份继续";primary=function(){resumeFromCred();};}
+else if(S._guestSnap&&S._guestSnap.snap){label="接管房间继续本局";primary=function(){createHere();};}
+else{label="以此房间号创建房间";primary=function(){createHere();};}
+$("join-title").textContent="还没连上房间 "+S.room;
+$("join-desc").textContent="等了 12 秒还没有收到房间状态。可能房间号不对、房主已掉线，或网络不通。可以重试连接；如果这是你建的房间或你刚才在本局里，可直接恢复/接管继续，座位和进度不会丢。";
+$("join-primary").textContent=label;
+joinPrimaryFn=primary;
+$("modal-join").classList.remove("hidden");}
+function joinWatchdog(){
+var id=++joinWatchdogId;
+setTimeout(function(){if(id!==joinWatchdogId)return;
+if(S.mode==="online"&&!S.isHost&&!S.joined&&!S._hostAliveAt)resumeFromCred();},6000);
+setTimeout(function(){if(id!==joinWatchdogId)return;showJoinTimeout();},12000);}
+function newPlayer(id,name,bot,dev){
+return{id:id,name:name,online:true,bot:!!bot,lastSeen:Date.now(),color:nextAvColor(),wins:0,dev:dev||null};}
 function handleHostNet(m){
 var p=playerById(m.from);
 if(m.type==="join"){
 var name=str(m.name,10)||"玩家";
+if(m.hostToken&&S.hostTokenHash&&hashStr(m.hostToken)===S.hostTokenHash&&m.from!==S.meId){
+publish({type:"hostAlive",to:m.from});return;}
 if(S.phase!=="lobby"&&S._kickedNames[name]){
 publish({type:"kicked",to:m.from,reason:"你已被房主踢出本局，本局不能再加入，等下一局或换个房间号"});return;}
-var spec=S.spectators.filter(function(x){return x.name===name;})[0];
-if(spec&&S.phase!=="lobby"){spec.id=m.from;spec.online=true;spec.lastSeen=Date.now();
+var spec=S.spectators.filter(function(x){return x.name===name||(m.dev&&x.dev===m.dev);})[0];
+if(spec&&S.phase!=="lobby"){spec.id=m.from;spec.name=name;spec.dev=m.dev||spec.dev;spec.online=true;spec.lastSeen=Date.now();
 sendSync(m.from);broadcastState();renderAll();return;}
-var exist=S.players.filter(function(x){return x.name===name&&!x.bot&&!x.kicked;})[0];
+var exist=S.players.filter(function(x){return (x.name===name||(m.dev&&x.dev===m.dev))&&!x.bot&&!x.kicked;})[0];
 if(exist){ /* 同昵称回座 */
 var oldId=exist.id;
 if(oldId!==m.from){
@@ -605,15 +790,18 @@ S.team=S.team.map(function(id){return id===oldId?m.from:id;});
 ["readyIds","votedIds","submittedIds"].forEach(function(k){
 S[k]=S[k].map(function(id){return id===oldId?m.from:id;});});
 if(S.hostId===oldId)S.hostId=m.from;}
+exist.name=name;exist.dev=m.dev||exist.dev;
 exist.online=true;exist.lastSeen=Date.now();
-sendSync(m.from);sendPrivate(m.from);broadcastState();renderAll();return;}
+sendSync(m.from);sendPrivate(m.from);
+if(!rolesAreComplete()&&!S._roles[m.from])publish({type:"roleClaimReq",to:m.from,gameId:S.gameId},false);
+broadcastState();renderAll();return;}
 if(S.phase!=="lobby"){
 if(S.spectators.length>=10){publish({type:"full",to:m.from,reason:"观战人数已满"});return;}
-var sp2=newPlayer(m.from,name,false);S.spectators.push(sp2);
+var sp2=newPlayer(m.from,name,false,m.dev);S.spectators.push(sp2);
 sysMsg(name+" 加入观战，下一局自动入座");
 sendSync(m.from);broadcastState();renderAll();return;}
 if(S.players.length>=10){publish({type:"full",to:m.from,reason:"房间已满（最多 10 人）"});return;}
-S.players.push(newPlayer(m.from,name,false));
+S.players.push(newPlayer(m.from,name,false,m.dev));
 sysMsg(name+" 入座了");
 sendSync(m.from);broadcastState();renderAll();return;}
 if(!p){
@@ -631,6 +819,7 @@ p.lastSeen=Date.now();
 if(!p.online){p.online=true;broadcastState();renderAll();}
 switch(m.type){
 case "ping":return;
+case "roleClaim":if(!m.to||m.to===S.meId)collectRoleClaim(m);return;
 case "syncReq":sendSync(m.from);sendPrivate(m.from);return;
 case "chat":hostChat(p,str(m.text,120),m.msgId);return;
 case "ready":hostReady(p);return;
@@ -647,6 +836,7 @@ if(S.phase==="lobby")S.players=S.players.filter(function(x){return x.id!==p.id;}
 broadcastState();renderAll();return;}}
 function handleClientNet(m){
 if(m.type==="kicked"&&m.to===S.meId){
+if(S.room){lsDel(hostCredKey(S.room));lsDel(guestSnapKey(S.room));}
 toast(m.reason||"你已被房主踢出房间");
 clients.forEach(function(c){try{c.client.end(true);}catch(e){}});clients=[];
 var keepId2=S.meId,name2=S.meName;S=newState();S.meId=keepId2;S.meName=name2;lastSeq=-1;
@@ -668,6 +858,7 @@ if(pg>S.gameId){pendingPrivate=pv;return;} /* 身份先于新局状态到达：�
 pendingPrivate=null;
 if(pv.role)S.myRole=pv.role;
 S.myVision=pv.vision;S.myVisionLabel=pv.visionLabel;
+saveGuestSnap(true);
 renderAll();return;}
 if(m.type==="msg"){S.lastHostAt=Date.now();applyMsg(m.msg);return;}}
 function sanMessages(list){
@@ -705,9 +896,10 @@ return{names:names,label:label};}
 function publicState(){
 var now=Date.now();
 return{phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,seq:S.seq,
-spectators:S.spectators.map(function(p){return{id:p.id,name:p.name,online:p.online,
+hostEpoch:S.hostEpoch||0,hostTokenHash:S.hostTokenHash||null,rolesComplete:rolesAreComplete(),
+spectators:S.spectators.map(function(p){return{id:p.id,name:p.name,online:p.online,dev:p.dev||null,
 color:validColor(p.color)||colorForId(p.id,p.name)};}),
-players:S.players.map(function(p){return{id:p.id,name:p.name,online:p.online,bot:!!p.bot,
+players:S.players.map(function(p){return{id:p.id,name:p.name,online:p.online,bot:!!p.bot,dev:p.dev||null,
 kicked:!!p.kicked,kickedRole:p.kickedRole||null,
 weak:!!(p.online&&!p.bot&&p.id!==S.meId&&now-(p.lastSeen||now)>18000),
 color:validColor(p.color)||colorForId(p.id,p.name),wins:p.wins||0};}),
@@ -719,22 +911,28 @@ revealRoles:S.phase==="finished"?S.revealRoles:null,stats:S.stats,
 transitionFailedAt:S._transitionFailedAt||0};}
 function broadcastState(){
 if(S.mode!=="online"||!S.isHost)return;
-S.seq++;publish({type:"state",state:publicState()},false);}
+S.seq++;publish({type:"state",state:publicState()},false);saveHostSnap();}
 function applyState(st){
 if(!st||typeof st!=="object")return;
-if(typeof st.seq==="number"){if(st.seq<lastSeq)return;lastSeq=st.seq;}
+var ep2=st.hostEpoch||0;
+if(ep2<(S.hostEpoch||0))return;
+if(ep2>(S.hostEpoch||0))lastSeq=-1;
+if(typeof st.seq==="number"){if(st.seq<lastSeq)return;lastSeq=st.seq;S.seq=st.seq;}
+if(ep2)S.hostEpoch=ep2;
+if(st.hostTokenHash)S.hostTokenHash=st.hostTokenHash;
+S.rolesComplete=st.rolesComplete!==false;
 var prevPhase=S.phase,prevGame=S.gameId;
 S.phase=PHASES.indexOf(st.phase)>=0?st.phase:"lobby";
 S.hostId=str(st.hostId,40)||null;
 S.settings={mordred:!!(st.settings&&st.settings.mordred),oberon:!!(st.settings&&st.settings.oberon)};
 S.players=(Array.isArray(st.players)?st.players:[]).slice(0,12).map(function(p){
 return{id:str(p&&p.id,40),name:str(p&&p.name,10)||"玩家",online:!!(p&&p.online),
-bot:!!(p&&p.bot),kicked:!!(p&&p.kicked),kickedRole:ROLES[p&&p.kickedRole]?p.kickedRole:null,
+bot:!!(p&&p.bot),dev:str(p&&p.dev,40)||null,kicked:!!(p&&p.kicked),kickedRole:ROLES[p&&p.kickedRole]?p.kickedRole:null,
 weak:!!(p&&p.weak),color:validColor(p&&p.color),wins:Math.round(num(p&&p.wins,0,9999))};
 }).filter(function(p){return p.id;});
 S.spectators=(Array.isArray(st.spectators)?st.spectators:[]).slice(0,10).map(function(p){
 return{id:str(p&&p.id,40),name:str(p&&p.name,10)||"玩家",online:!!(p&&p.online),
-color:validColor(p&&p.color)};}).filter(function(p){return p.id;});
+dev:str(p&&p.dev,40)||null,color:validColor(p&&p.color)};}).filter(function(p){return p.id;});
 S.gameId=Math.round(num(st.gameId,0,999999));
 S.quest=Math.round(num(st.quest,0,4));
 S.leaderIdx=Math.round(num(st.leaderIdx,0,9));
@@ -764,12 +962,16 @@ rematchPendingForGame=-1;toast("人数还不够开新局，座位都保留着，
 if(S.gameId!==prevGame){myVote=null;myCard=null;myReady=false;selTeam=[];selTarget=null;idShown=false;rematchPendingForGame=-1;
 if(pendingPrivate&&pendingPrivate.gameId===S.gameId){
 S.myRole=pendingPrivate.role;S.myVision=pendingPrivate.vision;S.myVisionLabel=pendingPrivate.visionLabel;pendingPrivate=null;
-}else{S.myRole=null;S.myVision=[];S.myVisionLabel="";if(pendingPrivate&&pendingPrivate.gameId<S.gameId)pendingPrivate=null;}}
+}else if(S._preloadedGameId!==S.gameId){S.myRole=null;S.myVision=[];S.myVisionLabel="";if(pendingPrivate&&pendingPrivate.gameId<S.gameId)pendingPrivate=null;}}
 if(S.phase!==prevPhase){selTeam=[];selTarget=null;
 if(S.phase==="vote")myVote=null;
 if(S.phase==="mission")myCard=null;
 if(S.phase==="reveal")myReady=false;}
-renderAll();}
+renderAll();
+saveGuestSnap(false);
+if(!S.isHost&&S.rolesComplete===false&&S.myRole&&S.hostId){
+var ck=S.hostEpoch+"|"+S.hostId+"|"+S.gameId;
+if(lastClaimKey!==ck){lastClaimKey=ck;sendRoleClaim(S.hostId);}}}
 </script>
 <script>
 /* ================= 房主逻辑 ================= */
@@ -840,7 +1042,7 @@ var i=0;
 while(i<S.spectators.length&&S.players.length<10){
 if(!S.spectators[i].online){i++;continue;}
 var sp=S.spectators.splice(i,1)[0];
-S.players.push({id:sp.id,name:sp.name,online:true,bot:false,lastSeen:Date.now(),color:sp.color||nextAvColor(),wins:0});}}
+S.players.push({id:sp.id,name:sp.name,online:true,bot:false,lastSeen:Date.now(),color:sp.color||nextAvColor(),wins:0,dev:sp.dev||null});}}
 /* 结算后转移（再来一局/返回大厅）统一入口：局次校验+请求去重+单次锁，多人同时点/连点/迟到请求只生效一次 */
 function claimTransition(m){
 if(S.phase!=="finished")return false;
@@ -980,6 +1182,7 @@ startPropose();}}
 function hostAssassinate(p,target){
 if(S.phase!=="assassinate")return;
 if(p.id!==S._assassinId)return;
+if(!S._roles[str(target,40)]){sysMsg("身份确认还没完成，等大家确认完再刺杀。");broadcastState();return;}
 target=str(target,40);
 if(!playerById(target)||playerById(target).kicked||target===p.id)return;
 S.assassinTarget=target;
@@ -1429,17 +1632,33 @@ var n=$("inp-name").value.trim().slice(0,10);
 if(!n){toast("先填个昵称吧");$("inp-name").focus();return null;}
 return n;}
 function enterOnline(room,isHost,name){
-clearBotTimers();clients=[];outQueue=[];seenIds={};seenOrder=[];lastSeq=-1;
+clearBotTimers();clients=[];outQueue=[];seenIds={};seenOrder=[];lastSeq=-1;peerLastSeen={};lastClaimKey="";
 var keepId=S.meId;
 S=newState();S.meId=keepId;
 S.mode="online";S.room=room;S.isHost=isHost;S.meName=name;
 S.phase="lobby";S.joined=isHost;
+lsSet("winter_avalon_nick",name);lsSet("winter_avalon_room",room);
 if(isHost){
-S.hostId=S.meId;
-S.players=[newPlayer(S.meId,name,false)];
+S.hostId=S.meId;S.hostEpoch=1;
+S._hostToken="t"+Math.random().toString(36).slice(2,12)+Date.now().toString(36);
+S.hostTokenHash=hashStr(S._hostToken);
+S.players=[newPlayer(S.meId,name,false,DEV_HASH)];
 sysMsg("房间 "+room+" 创建好了，把房间号发到群里等人入座（5-10 人）。");}
+else{
+var cred=lsGet(hostCredKey(room)),gsnap=lsGet(guestSnapKey(room));
+S._reclaim=cred&&cred.token?cred:null;
+S._guestSnap=gsnap&&gsnap.snap?gsnap:null;
+/* 预载自己上一局的身份(只存本机),重进后能立刻向新房主私下确认,不必等补发 */
+if(S._guestSnap&&S._guestSnap.snap.state)S._preloadedGameId=S._guestSnap.snap.state.gameId;
+if(S._reclaim&&S._reclaim.snap&&S._reclaim.snap.state)S._preloadedGameId=S._reclaim.snap.state.gameId;
+if(S._guestSnap&&S._guestSnap.snap.myRole){S.myRole=S._guestSnap.snap.myRole;
+S.myVision=S._guestSnap.snap.myVision||[];S.myVisionLabel=S._guestSnap.snap.myVisionLabel||"";}
+else if(S._reclaim&&S._reclaim.snap&&S._reclaim.snap.priv&&S._reclaim.snap.state&&
+S._reclaim.snap.state.phase!=="lobby")
+S.myRole=S._reclaim.snap.priv._roles[S._reclaim.snap.state.hostId]||null;}
 connectBrokers();renderAll();renderMessages(true);
-if(!isHost)toast("正在加入房间 "+room+"…");}
+if(isHost)saveHostSnap();
+else{toast(S._reclaim?"正在恢复房主身份，加入房间 "+room+"…":"正在加入房间 "+room+"…");joinWatchdog();}}
 $("btn-create").addEventListener("click",function(){
 var name=getName();if(!name)return;
 var room=String(Math.floor(100000+Math.random()*900000));
@@ -1464,14 +1683,22 @@ hostStartGame();});
 $("btn-start").addEventListener("click",function(){if(!S.isHost)return;this.disabled=true;hostStartGame();});
 $("btn-copy-invite").addEventListener("click",function(){
 copyText("来玩阿瓦隆！好人组队做任务，坏人暗中破坏，5-10人。打开游戏输房间号 "+S.room+" + 昵称就能入座，不用下载登录注册。","邀请文案已复制，发到群里吧");});
-$("btn-leave-lobby").addEventListener("click",function(){
-if(S.mode==="online"&&!S.isHost)publish({type:"leave"},false);
+function leaveToHome(){
+if(S.mode==="online"&&!S.isHost){publish({type:"leave"},false);lsDel(guestSnapKey(S.room));}
+joinWatchdogId++;
+$("modal-join").classList.add("hidden");
 clearBotTimers();
-clients.forEach(function(c){try{c.client.end(true);}catch(e){}});
-clients=[];
+clients.forEach(function(c){try{c.client.end(true);}catch(e){}});clients=[];
 var keepId=S.meId,name=S.meName;
 S=newState();S.meId=keepId;S.meName=name;
-renderAll();renderMessages(true);});
+renderAll();renderMessages(true);}
+$("btn-leave-lobby").addEventListener("click",leaveToHome);
+$("join-primary").addEventListener("click",function(){
+$("modal-join").classList.add("hidden");if(joinPrimaryFn)joinPrimaryFn();});
+$("join-retry").addEventListener("click",function(){
+$("modal-join").classList.add("hidden");toast("正在重试连接…");
+forceReconnect();sendJoin();joinWatchdog();});
+$("join-leave").addEventListener("click",leaveToHome);
 $("my-idcard").addEventListener("click",function(){
 if(!S.myRole||S.phase==="finished")return;
 idShown=!idShown;renderIdCard();});
@@ -1559,6 +1786,8 @@ if(pendingKickId)hostKick(pendingKickId);
 pendingKickId=null;});
 $("modal-kick").addEventListener("click",function(e){
 if(e.target===this){pendingKickId=null;this.classList.add("hidden");}});
+try{var _n=lsGet("winter_avalon_nick"),_r=lsGet("winter_avalon_room");
+if(_n)$("inp-name").value=_n;if(_r)$("inp-room").value=_r;}catch(e){}
 renderAll();
 window.__avlBooted=true;
 var _be=document.getElementById("boot-error");if(_be&&_be.parentNode)_be.parentNode.removeChild(_be);

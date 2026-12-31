@@ -284,6 +284,7 @@ text-align:center;font-weight:700;margin:0 0 10px;font-size:15px}
 
 <!-- ===== 大厅 ===== -->
 <section id="scr-lobby" class="hidden">
+<div class="banner hidden" id="reconnect-banner-lobby">连接不稳定，正在自动重连…别关页面</div>
 <div class="card">
 <div class="roomcode" id="lobby-code"><small>房间号（发给朋友）</small>------</div>
 <div class="row" style="margin-top:8px">
@@ -574,7 +575,11 @@ epoch:"e"+Math.random().toString(36).slice(2,10),stateSeq:0,hostEpoch:"",lastSta
 /* 本局被踢名单（昵称+id）：同昵称本局不能挤回；打完一局回大厅后清除 */
 banned:{},guessSeen:{},segLog:{},seenSegs:{},
 /* 结算并发幂等：已处理的再来一局/返回大厅请求ID、本机待确认请求、座位同步宽限 */
-transitionReqs:{},pendingAgain:null,missingSince:0};
+transitionReqs:{},pendingAgain:null,missingSince:0,
+/* 房主恢复/接管：任期号防双权威，凭据哈希供客人验证原房主返回 */
+hostTerm:1,hostToken:"",hostTokenHash:"",pendingClaim:null,peerSeen:{},
+joinStartedAt:0,joinWarned:false,restoreGraceUntil:0,expectedHostId:null,
+awaitingWordUntil:0};
 }
 S=newState();
 var msgCounter=0, seenIds={}, botTimers=[], sketchTimer=null;
@@ -582,6 +587,8 @@ var msgCounter=0, seenIds={}, botTimers=[], sketchTimer=null;
    一局内和再来一局都不会重复出词，直到整副牌快抽完才洗牌，
    洗牌时也避开最近出过的 60 个词 */
 var wordDeck=[], sketchDeck=[], offeredWords=[], offeredSketch=[];
+var offeredHashes={}; /* 已出词哈希（随状态广播，接管房主据此不重复出词，不泄露题目） */
+var TAKEOVER_MS=45000,JOIN_TIMEOUT_MS=12000,lastSnapAt=0,lastWordReqAt=0;
 var curColor=COLORS[0], curWidth=10, erasing=false;
 var drawingNow=null, sendBuffer=[], sendTimer=null;
 
@@ -611,13 +618,62 @@ for(var i=0;i<AV_COLORS.length;i++)if(!used[AV_COLORS[i]])return AV_COLORS[i];
 return AV_COLORS[S.players.length%AV_COLORS.length];
 }
 
+/* ================= 身份与房主凭据持久化 =================
+   meId 与建房凭据存 localStorage：房主掉线/刷新后输同一房间号，
+   凭 token 证明原房主身份，客人回送状态快照交还权威；
+   状态里只广播 token 哈希，客人据此验证，不直接泄露 token */
+var LS_ID="winter_nhwc_identity",LS_CRED="winter_nhwc_hostcred",LS_SNAP="winter_nhwc_hostsnap";
+function lsGet(k){try{return JSON.parse(localStorage.getItem(k)||"null");}catch(e){return null;}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function lsDel(k){try{localStorage.removeItem(k);}catch(e){}}
+function tokenHash(token,room){
+var str=String(room)+":"+String(token),h1=0xdeadbeef,h2=0x41c6ce57;
+for(var i=0;i<str.length;i++){var ch=str.charCodeAt(i);
+h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}
+h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+return (h2>>>0).toString(16)+(h1>>>0).toString(16);
+}
+function newToken(){return Math.random().toString(36).slice(2,12)+Math.random().toString(36).slice(2,12)+Date.now().toString(36);}
+function saveIdentity(){lsSet(LS_ID,{meId:S.meId,name:S.meName,room:S.room||""});}
+function saveHostCred(){
+if(S.mode!=="online"||!S.isHost||!S.hostToken)return;
+lsSet(LS_CRED,{room:S.room,token:S.hostToken,term:S.hostTerm,name:S.meName,hostId:S.meId,at:Date.now()});
+}
+function loadHostCred(room){
+var c=lsGet(LS_CRED);
+if(!c||c.room!==room||!c.token)return null;
+if(Date.now()-(c.at||0)>6*3600*1000)return null;
+return c;
+}
+function saveHostSnapshot(force){
+if(S.mode!=="online"||!S.isHost)return;
+var now=Date.now();
+if(!force&&now-lastSnapAt<2000)return;
+lastSnapAt=now;
+var snap={room:S.room,term:S.hostTerm,at:now,state:publicState(),
+word:S.word,hostCandidates:S.hostCandidates,queue:S.queue.slice(),
+offeredWords:offeredWords.slice(-300),banned:S.banned,
+messages:S.messages.slice(-80),strokes:serializeStrokes()};
+try{
+var txt=JSON.stringify(snap);
+if(txt.length>350000){snap.strokes=[];txt=JSON.stringify(snap);}
+localStorage.setItem(LS_SNAP,txt);
+}catch(e){}
+}
+function seatIndex(id){
+for(var i=0;i<S.players.length;i++)if(S.players[i].id===id)return i;
+return 999;
+}
+
 /* ================= MQTT 双通道 =================
    两条通道任一有消息就算在线；重要消息 QoS1 保送达，笔画/心跳 QoS0 保速度；
    通道假死（显示已连却长时间收不到消息）自动回收重建 */
 var clients=[], outQueue=[], seenOrder=[];
 var QOS1={state:1,sync:1,join:1,guess:1,choose:1,msg:1,word:1,candidates:1,
 kicked:1,banned:1,full:1,nameTaken:1,replaced:1,leave:1,backLobby:1,
-againReq:1,syncReq:1,hint:1,undo:1,clear:1,hostLeft:1};
+againReq:1,syncReq:1,hint:1,undo:1,clear:1,hostLeft:1,
+hostRestore:1,hostTakeover:1,wordReq:1,wordReport:1};
 function topic(){return "winter/nihuawocai/"+S.room+"/msg";}
 function anyConnected(){return clients.some(function(c){return c.connected;});}
 function connectedCount(){return clients.filter(function(c){return c.connected;}).length;}
@@ -755,8 +811,16 @@ window.addEventListener("pageshow",wakeUp);
 window.addEventListener("focus",wakeUp);
 
 /* ================= 网络消息处理 ================= */
-function sendJoin(){publish({type:"join",name:S.meName});}
+function sendJoin(){
+var m={type:"join",name:S.meName};
+if(S.pendingClaim)m.hostClaim={token:S.pendingClaim.token,term:S.pendingClaim.term};
+publish(m);
+}
 function handleNet(m){
+if(m.from&&m.from!==S.meId){
+S.peerSeen[m.from]=Date.now();
+if(m.from===S.hostId)S.lastHostAt=Date.now();
+}
 if(m.from===S.meId&&m.type!=="msg"&&m.type!=="state")return;
 if(S.isHost)handleHostNet(m);else handleClientNet(m);
 }
@@ -775,7 +839,48 @@ if(S.drawerId===oldId)S.drawerId=newId;
 if(S.hostId===oldId)S.hostId=newId;
 if(S.gains[oldId]!=null){S.gains[newId]=S.gains[oldId];delete S.gains[oldId];}
 }
+function stepDownToGuest(newHostId,term,hash){
+S.isHost=false;S.hostId=newHostId;
+if(term)S.hostTerm=term;
+if(hash)S.hostTokenHash=hash;
+S.hostToken="";S.pendingClaim=null;S.awaitingWordUntil=0;
+lsDel(LS_CRED);
+S.lastHostAt=Date.now();S.joined=true;S.wasSeated=true;
+toast("房间已由其他玩家接管，你以普通玩家继续玩");
+publish({type:"syncReq"});
+renderAll();
+}
 function handleHostNet(m){
+/* 双权威防护：任期更高（或同任期座位更靠前）的房主状态出现，本机退位为客人 */
+if(m.type==="state"&&m.state&&m.from!==S.meId){
+var stTerm=Math.round(num(m.state.term,0,9999));
+if(stTerm>S.hostTerm||(stTerm===S.hostTerm&&m.state.hostId&&m.state.hostId!==S.meId&&
+seatIndex(m.state.hostId)<seatIndex(S.meId))){
+stepDownToGuest(m.state.hostId,stTerm,m.state.hostTokenHash);
+applyState(m.state,false);
+}else if(stTerm<S.hostTerm||stTerm===S.hostTerm){
+if(Date.now()-(S.dualRebAt||0)>3000){S.dualRebAt=Date.now();broadcastState();}
+}
+return;
+}
+if(m.type==="hostTakeover"&&m.from!==S.meId){
+var tkTerm=Math.round(num(m.term,0,9999));
+if(tkTerm>S.hostTerm||(tkTerm===S.hostTerm&&seatIndex(m.from)<seatIndex(S.meId)))
+stepDownToGuest(m.from,tkTerm,m.hostTokenHash);
+return;
+}
+if(m.type==="hostRestore")return;
+if(m.type==="wordReport"){
+/* 接管/恢复后画手客人私下回报题目（只给新房主，猜词者界面不显示） */
+if(S.phase==="drawing"&&m.from===S.drawerId&&!S.word&&m.word&&
+Math.round(num(m.round,-1,99))===S.round&&Math.round(num(m.game,-1,999999))===S.gameId){
+S.word={w:str(m.word,20),c:S.wordMeta?S.wordMeta.cat:"",d:S.wordMeta?S.wordMeta.diff:1};
+S.awaitingWordUntil=0;
+if(S.endsAt<Date.now()+10000){S.endsAt=Date.now()+30000;S.duration=Math.max(S.duration,30);}
+broadcastState();renderAll();
+}
+return;
+}
 var p=playerById(m.from);
 if(m.type==="join"){
 var name=String(m.name||"玩家").slice(0,10);
@@ -867,7 +972,57 @@ var keys=Object.keys(segs).map(Number).sort(function(a,b){return a-b;}),out=[];
 keys.forEach(function(k){segs[k].forEach(function(pt){out.push(pt);});});
 return out;
 }
+function validHostClaim(m){
+var c=m.hostClaim;
+if(!c||!c.token)return false;
+if(Math.round(num(c.term,0,9999))!==S.hostTerm)return false;
+if(!S.hostTokenHash||tokenHash(c.token,S.room)!==S.hostTokenHash)return false;
+var hostSeat=playerById(S.hostId);
+if(hostSeat&&m.from!==S.hostId&&String(m.name||"")!==hostSeat.name)return false;
+return true;
+}
 function handleClientNet(m){
+if(m.type==="hostRestore"&&m.to===S.meId&&S.pendingClaim){restoreAsHost(m);return;}
+if(m.type==="hostRestore"&&m.to!==S.meId){
+S.restoreGraceUntil=Date.now()+15000;S.expectedHostId=m.to;S.lastHostAt=Date.now();
+return;
+}
+if(m.type==="hostTakeover"&&m.from!==S.meId){
+var tkTerm=Math.round(num(m.term,0,9999));
+var earlierSame=tkTerm===S.hostTerm&&m.from!==S.hostId&&seatIndex(m.from)<seatIndex(S.hostId);
+if((tkTerm>S.hostTerm||earlierSame)&&playerById(m.from)){
+S.hostId=m.from;S.hostTerm=tkTerm;
+if(m.hostTokenHash)S.hostTokenHash=str(m.hostTokenHash,32);
+S.lastHostAt=Date.now();S.restoreGraceUntil=0;S.expectedHostId=null;
+var np=playerById(m.from);if(np){np.online=true;np.unstable=false;}
+toast("房主已由 "+np.name+" 接管，继续游戏");
+publish({type:"ping"},false);
+renderAll();
+}
+return;
+}
+if(m.type==="join"&&m.from!==S.meId&&validHostClaim(m)){
+/* 原房主凭凭据回来：回送当前状态快照交还权威（按座位错峰，避免全桌同时回送） */
+S.restoreGraceUntil=Date.now()+15000;S.expectedHostId=m.from;S.lastHostAt=Date.now();
+if(Date.now()-(S.restoreRespAt||0)<3000)return;
+S.restoreRespAt=Date.now();
+var delay=Math.min(3500,Math.max(0,seatIndex(S.meId)-1)*700);
+var claimFrom=m.from,claimTerm=S.hostTerm;
+setTimeout(function(){
+if(S.isHost||S.expectedHostId!==claimFrom||S.hostTerm!==claimTerm)return;
+var snap={type:"hostRestore",to:claimFrom,term:S.hostTerm+1,
+state:publicState(),strokes:serializeStrokes(),messages:S.messages.slice(-80)};
+if(S.phase==="drawing"&&isDrawer()&&S.myWord)snap.word=S.myWord;
+if(S.phase==="choosing"&&isDrawer()&&S.candidates)snap.candidates=S.candidates;
+publish(snap);
+},delay);
+return;
+}
+if(m.type==="wordReq"&&m.to===S.meId){
+if(S.phase==="drawing"&&isDrawer()&&S.myWord)
+publish({type:"wordReport",to:m.from,word:S.myWord,round:S.round,game:S.gameId});
+return;
+}
 if(m.to===S.meId&&(m.type==="kicked"||m.type==="banned")){
 goHomeWithMsg("你已被房主移出房间，本局不能用同昵称重新加入。可以等下一局，或换个房间玩。");return;
 }
@@ -880,13 +1035,21 @@ goHomeWithMsg("这个昵称在房间里已被房主使用，换个昵称再加�
 if(m.type==="replaced"&&m.to===S.meId){
 goHomeWithMsg("你的座位已被同昵称的新连接接管，本页面已下线。");return;
 }
-if(m.type==="hostLeft"){goHomeWithMsg("房主已离开，房间关闭。可以自己建房把房间号发给朋友。");return;}
+if(m.type==="hostLeft"){
+/* 房主主动离开也不散桌：短暂等待后由最早在线玩家接管，房间保留 */
+if(m.from===S.hostId&&(m.term==null||Math.round(num(m.term,0,9999))>=S.hostTerm)){
+S.lastHostAt=Date.now()-TAKEOVER_MS+3000;
+toast("房主已离开，正在由最早在线玩家接管房间…");
+}
+return;
+}
 if(m.type==="state"){S.lastHostAt=Date.now();applyState(m.state,false);return;}
 if(m.type==="sync"&&m.to===S.meId){
 S.lastHostAt=Date.now();
 var st=m.state||{};
 if(st.epoch&&S.hostEpoch&&st.epoch===S.hostEpoch&&st.seq!=null&&st.seq<S.lastStateSeq)return;
-S.strokes=(Array.isArray(m.strokes)?m.strokes:[]).slice(0,400).map(function(x){
+S.strokes=sanStrokes(m.strokes);
+if(false)S.strokes=(Array.isArray(m.strokes)?m.strokes:[]).slice(0,400).map(function(x){
 var segs={};
 if(x&&x.segs&&typeof x.segs==="object"){
 Object.keys(x.segs).slice(0,600).forEach(function(k){
@@ -897,10 +1060,7 @@ return {id:str(x&&x.id,80),color:validColor(x&&x.color)||"#1d2a4a",
 width:num(x&&x.width,1,60),segs:segs,pts:flattenSegs(segs)};
 }).filter(function(x){return x.id;});
 rebuildSegIndex();
-S.messages=(Array.isArray(m.messages)?m.messages:[]).slice(-80).map(function(x){
-return {id:str(x&&x.id,80),kind:["chat","sys","good"].indexOf(x&&x.kind)>=0?x.kind:"sys",
-fromId:str(x&&x.fromId,40),name:str(x&&x.name,10),text:str(x&&x.text,200),
-color:validColor(x&&x.color)};});
+S.messages=sanMessages(m.messages);
 applyState(m.state,true);redrawAll();renderMessages(true);
 if(m.word){S.myWord=str(m.word,20);
 S.wordRound=Math.round(num(m.wordRound,-1,99));S.wordGame=Math.round(num(m.wordGame,-1,999999));renderAll();}
@@ -925,6 +1085,24 @@ if(m.type==="undo"&&m.from!==S.meId){
 if((m.drawer||m.from)===S.drawerId&&strokeRoundOk(m))removeStroke(m.strokeId);return;}
 if(m.type==="clear"&&m.from!==S.meId){
 if((m.drawer||m.from)===S.drawerId&&strokeRoundOk(m))clearStrokes();return;}
+}
+function sanStrokes(list){
+return (Array.isArray(list)?list:[]).slice(0,400).map(function(x){
+var segs={};
+if(x&&x.segs&&typeof x.segs==="object"){
+Object.keys(x.segs).slice(0,600).forEach(function(k){
+var n=Math.round(num(k,0,100000));segs[n]=sanPts(x.segs[k],400);});
+}
+if(!Object.keys(segs).length)segs={0:sanPts(x&&x.pts)};
+return {id:str(x&&x.id,80),color:validColor(x&&x.color)||"#1d2a4a",
+width:num(x&&x.width,1,60),segs:segs,pts:flattenSegs(segs)};
+}).filter(function(x){return x.id;});
+}
+function sanMessages(list){
+return (Array.isArray(list)?list:[]).slice(-80).map(function(x){
+return {id:str(x&&x.id,80),kind:["chat","sys","good"].indexOf(x&&x.kind)>=0?x.kind:"sys",
+fromId:str(x&&x.fromId,40),name:str(x&&x.name,10),text:str(x&&x.text,200),
+color:validColor(x&&x.color)};});
 }
 function rebuildSegIndex(){
 S.seenSegs={};S.segLog={};
@@ -988,8 +1166,14 @@ m.candidates=S.hostCandidates;m.candRound=S.round;m.candGame=S.gameId;}
 publish(m);
 }
 function publicState(){
+var oh={};
+offeredWords.slice(-300).forEach(function(w){oh[hashStr(w)]=1;});
+Object.keys(offeredHashes).forEach(function(k){oh[k]=1;});
 return {phase:S.phase,room:S.room,hostId:S.hostId,settings:S.settings,
-seq:S.stateSeq,epoch:S.epoch,
+seq:S.isHost?S.stateSeq:S.lastStateSeq,epoch:S.epoch,
+term:S.hostTerm,hostTokenHash:S.hostTokenHash,queue:S.queue.slice(),
+banned:S.banned,offeredHashes:Object.keys(oh).slice(-400),
+reqKeys:Object.keys(S.transitionReqs).slice(-100),
 players:S.players.map(function(p){return {id:p.id,name:p.name,score:p.score,
 online:p.online,unstable:isUnstable(p),bot:!!p.bot,correct:!!p.correct,
 color:validColor(p.color)||colorForId(p.id,p.name)};}),
@@ -1001,9 +1185,18 @@ function broadcastState(){
 if(S.mode!=="online"||!S.isHost)return;
 S.stateSeq++;
 publish({type:"state",state:publicState()},false);
+saveHostSnapshot(false);
 }
 function applyState(st,fromSync){
 if(!st||typeof st!=="object")return false;
+/* 任期对账：旧任期房主（已被接管/恢复取代）的状态不能覆盖新任期 */
+if(st.term!=null){
+var inTerm=Math.round(num(st.term,0,9999));
+if(inTerm<S.hostTerm)return false;
+if(inTerm>S.hostTerm){S.hostTerm=inTerm;S.lastStateSeq=-1;
+S.restoreGraceUntil=0;S.expectedHostId=null;S.pendingClaim=null;}
+}
+if(st.hostTokenHash)S.hostTokenHash=str(st.hostTokenHash,32);
 /* 序号对账：旧状态（双通道乱序/队列过期）不能覆盖新状态；房主换纪元则重置 */
 if(st.epoch){
 if(S.hostEpoch&&st.epoch!==S.hostEpoch){S.hostEpoch=st.epoch;S.lastStateSeq=-1;}
@@ -1038,7 +1231,18 @@ S.gains={};if(st.gains&&typeof st.gains==="object")
 Object.keys(st.gains).slice(0,20).forEach(function(k){S.gains[str(k,40)]=Math.round(num(st.gains[k],-9999,99999));});
 S.revealedWord=st.revealedWord?str(st.revealedWord,20):null;
 S.roundNote=str(st.roundNote,60);
-if(me()){S.joined=true;S.wasSeated=true;S.missingSince=0;}
+if(Array.isArray(st.queue))
+S.queue=st.queue.slice(0,40).map(function(id){return str(id,40);}).filter(function(id){return id;});
+if(st.banned&&typeof st.banned==="object"){
+S.banned={};
+Object.keys(st.banned).slice(0,40).forEach(function(k){S.banned[str(k,30)]=1;});
+}
+if(Array.isArray(st.offeredHashes))
+st.offeredHashes.slice(0,400).forEach(function(h){offeredHashes[h]=1;});
+if(Array.isArray(st.reqKeys))
+st.reqKeys.slice(0,100).forEach(function(k){S.transitionReqs[str(k,80)]=1;});
+if(me()){S.joined=true;S.wasSeated=true;S.missingSince=0;S.joinWarned=false;
+if(S.hostId&&S.hostId!==S.meId)S.pendingClaim=null;}
 else if(S.wasSeated){
 /* 名单里暂时没我：先自动重新入座+同步，给 10 秒宽限，
    不立刻踢回首页（结算并发/状态乱序时不会误判掉线）；
@@ -1062,6 +1266,153 @@ if(prevPhase!==S.phase&&S.phase==="choosing"&&
 if(S.phase==="drawing")S.pendingChoose=null;
 renderAll();
 return true;
+}
+
+/* ================= 房主恢复 / 接管 =================
+   原房主凭凭据回来：客人回送快照，任期+1 交还权威；
+   房主长时间不回来：最早在线客人自动接管，任期+1；
+   原房主之后回来按普通玩家回原座位，旧任期状态被全桌拒绝，不双权威 */
+function fixPhaseAfterHostChange(oldHostId){
+var now=Date.now(),d=drawer();
+if(S.phase==="choosing"){
+if(S.drawerId===S.meId){
+if(S.candidates&&S.candidates.length)S.hostCandidates=S.candidates;
+else{S.hostCandidates=pickCandidates();S.candidates=S.hostCandidates;
+S.candRound=S.round;S.candGame=S.gameId;}
+S.endsAt=Math.max(S.endsAt,now+15000);S.duration=15;
+}else if(d&&d.bot){
+var meta=pickSketchWord();S.hostCandidates=[meta];
+S.duration=2;S.endsAt=now+2000;
+botTimers.push(setTimeout(function(){if(S.phase==="choosing")hostChooseWord(meta);},1600));
+}else if(d&&d.online){
+if(!(S.hostCandidates&&S.hostCandidates.length))S.hostCandidates=pickCandidates();
+S.endsAt=now+15000;S.duration=15;
+publish({type:"candidates",to:S.drawerId,list:S.hostCandidates,round:S.round,game:S.gameId});
+}else return "skipDrawer";
+}else if(S.phase==="drawing"){
+if(!S.word&&S._restoreWord){
+S.word={w:S._restoreWord,c:S.wordMeta?S.wordMeta.cat:"",d:S.wordMeta?S.wordMeta.diff:1};
+}
+S._restoreWord=null;
+if(!S.word&&isDrawer()&&S.myWord)
+S.word={w:S.myWord,c:S.wordMeta?S.wordMeta.cat:"",d:S.wordMeta?S.wordMeta.diff:1};
+if(S.word){
+if(S.endsAt<now+10000){S.endsAt=now+30000;S.duration=Math.max(S.duration,30);}
+}else if(d&&d.online&&d.id!==oldHostId){
+/* 题目只在画手客人手里：私下向画手索回，不向猜词者泄露；索不回则本轮作废 */
+S.awaitingWordUntil=now+8000;lastWordReqAt=now;
+S.endsAt=Math.max(S.endsAt,now+30000);
+publish({type:"wordReq",to:S.drawerId,round:S.round,game:S.gameId});
+}else return "voidRound";
+}else if(S.phase==="roundEnd"){
+if(S.endsAt<now+3000){S.endsAt=now+6000;S.duration=10;}
+}
+return null;
+}
+function finalizeHostAuthority(oldHostId,reason){
+var now=Date.now();
+S.epoch="e"+Math.random().toString(36).slice(2,10);
+S.stateSeq=Math.max(S.stateSeq,S.lastStateSeq)+1;
+S.lastStateSeq=S.stateSeq;
+S.joined=true;S.wasSeated=true;S.pendingClaim=null;S.joinWarned=false;
+S.restoreGraceUntil=0;S.expectedHostId=null;S.lastHostAt=now;
+S.players.forEach(function(pl){
+if(pl.id===S.meId){pl.online=true;pl.unstable=false;pl.left=false;pl.lastSeen=now;}
+else if(pl.id===oldHostId){pl.online=false;pl.unstable=false;}
+else if(!pl.bot){
+var seen=S.peerSeen[pl.id];
+if(seen&&now-seen<20000){pl.online=true;pl.unstable=false;pl.left=false;pl.lastSeen=seen;}
+else if(pl.online&&!pl.lastSeen)pl.lastSeen=now-20000;
+}
+});
+var action=fixPhaseAfterHostChange(oldHostId);
+saveHostCred();saveIdentity();
+sysMsg(reason);
+broadcastState();renderAll();
+saveHostSnapshot(true);
+if(action==="skipDrawer")skipCurrentDrawer("画手掉线中，跳过这一轮画画");
+else if(action==="voidRound"){
+sysMsg("房主掉线且本轮题目无法恢复，本轮作废，换下一位画手");
+S.round++;hostNextRound();
+}
+}
+function restoreAsHost(m){
+if(S.isHost||!S.pendingClaim)return;
+var st=m.state||{};
+var oldHostId=st.hostId||S.hostId;
+var players=Array.isArray(st.players)?st.players:[];
+var seat=null;
+players.forEach(function(pl){
+if(!seat&&(pl.id===S.meId||pl.name===S.meName||pl.id===oldHostId))seat=pl;
+});
+if(seat){seat.id=S.meId;seat.name=S.meName;seat.online=true;}
+else players.unshift({id:S.meId,name:S.meName,score:0,online:true,bot:false,correct:false,color:AV_COLORS[0]});
+st.players=players;st.hostId=S.meId;
+S.lastStateSeq=-1;
+S.strokes=sanStrokes(m.strokes);rebuildSegIndex();
+S.messages=sanMessages(m.messages);
+applyState(st,true);
+S.isHost=true;S.hostId=S.meId;
+S.hostTerm=Math.round(num(m.term,1,9999));
+S.hostToken=newToken(); /* 恢复后轮换凭据，旧 token 作废 */
+S.hostTokenHash=tokenHash(S.hostToken,S.room);
+/* 合并本机房主快照里的私密信息（当前题目/候选词只存本机，不广播） */
+var snap=lsGet(LS_SNAP);
+if(snap&&snap.room===S.room){
+if(snap.state&&snap.state.gameId===S.gameId&&snap.state.round===S.round){
+if(snap.word)S.word=snap.word;
+if(snap.hostCandidates&&snap.hostCandidates.length)S.hostCandidates=snap.hostCandidates;
+}
+if(Array.isArray(snap.offeredWords))
+snap.offeredWords.forEach(function(w){offeredHashes[hashStr(w)]=1;});
+if(snap.banned)Object.keys(snap.banned).forEach(function(k){S.banned[k]=1;});
+}
+if(m.word&&S.phase==="drawing")S._restoreWord=str(m.word,20);
+if(m.candidates&&S.phase==="choosing"){
+var cand=sanCandidates(m.candidates);
+if(cand.length)S.hostCandidates=cand;
+}
+redrawAll();renderMessages(true);
+finalizeHostAuthority(oldHostId,"房主已重新连接，继续游戏");
+toast("已恢复房主身份，继续游戏");
+}
+function selfRestoreAsHost(){
+var claim=S.pendingClaim;
+if(!claim)return;
+var snap=lsGet(LS_SNAP);
+if(snap&&snap.room===S.room&&snap.state){
+restoreAsHost({term:claim.term+1,state:snap.state,strokes:snap.strokes,
+messages:snap.messages,word:snap.word?snap.word.w:null,candidates:snap.hostCandidates});
+return;
+}
+S.isHost=true;S.hostId=S.meId;S.hostTerm=claim.term+1;
+S.hostToken=newToken();S.hostTokenHash=tokenHash(S.hostToken,S.room);
+S.phase="lobby";
+S.players=[{id:S.meId,name:S.meName,score:0,online:true,bot:false,correct:false,lastSeen:Date.now(),color:AV_COLORS[0]}];
+S.order=[];S.queue=[];S.drawerId=null;S.word=null;S.hostCandidates=null;
+finalizeHostAuthority(null,"房主已重新连接，房间重新打开");
+toast("已恢复房主身份，把房间号发给朋友入座");
+}
+function tryTakeover(now){
+if(S.isHost||S.mode!=="online"||!S.joined||S.phase==="home")return;
+if(now<S.restoreGraceUntil)return;
+var silence=now-S.lastHostAt;
+if(silence<TAKEOVER_MS)return;
+var alive=S.players.filter(function(pl){
+return !pl.bot&&pl.id!==S.hostId&&
+(pl.id===S.meId||(S.peerSeen[pl.id]&&now-S.peerSeen[pl.id]<20000));
+});
+var rank=-1;
+alive.forEach(function(pl,i){if(pl.id===S.meId)rank=i;});
+if(rank<0)return;
+/* 最早在线者先接管；他若也没回来，后面的人按座位顺序延后接管 */
+if(silence<TAKEOVER_MS+rank*8000)return;
+var oldHostId=S.hostId;
+S.isHost=true;S.hostId=S.meId;S.hostTerm=(S.hostTerm||1)+1;
+S.hostToken=newToken();S.hostTokenHash=tokenHash(S.hostToken,S.room);
+publish({type:"hostTakeover",term:S.hostTerm,hostTokenHash:S.hostTokenHash,prevHostId:oldHostId});
+finalizeHostAuthority(oldHostId,"房主长时间没回来，已由 "+S.meName+" 接管房间，继续游戏");
+toast("你已接管房间，成为新房主");
 }
 
 /* ================= 房主逻辑 ================= */
@@ -1088,7 +1439,7 @@ if(wordDeck.length>=60&&hasD[1]&&hasD[2]&&hasD[3])return;
 var inDeck={},recent={};
 wordDeck.forEach(function(x){inDeck[x.w]=1;});
 offeredWords.slice(-60).forEach(function(w){recent[w]=1;});
-var fresh=WORDS.filter(function(x){return !inDeck[x.w]&&!recent[x.w];});
+var fresh=WORDS.filter(function(x){return !inDeck[x.w]&&!recent[x.w]&&!offeredHashes[hashStr(x.w)];});
 wordDeck=wordDeck.concat(shuffleArr(fresh));
 }
 function pickCandidates(){
@@ -1101,7 +1452,7 @@ if(wordDeck[i].d===d){out.push(wordDeck.splice(i,1)[0]);break;}
 }
 });
 while(out.length<3&&wordDeck.length)out.push(wordDeck.shift());
-out.forEach(function(c){offeredWords.push(c.w);});
+out.forEach(function(c){offeredWords.push(c.w);offeredHashes[hashStr(c.w)]=1;});
 if(offeredWords.length>3000)offeredWords=offeredWords.slice(-500);
 return out;
 }
@@ -1110,11 +1461,11 @@ if(sketchDeck.length<10){
 var inDeck={},recent={};
 sketchDeck.forEach(function(w){inDeck[w]=1;});
 offeredSketch.slice(-25).forEach(function(w){recent[w]=1;});
-var fresh=Object.keys(SKETCH).filter(function(w){return !inDeck[w]&&!recent[w];});
+var fresh=Object.keys(SKETCH).filter(function(w){return !inDeck[w]&&!recent[w]&&!offeredHashes[hashStr(w)];});
 sketchDeck=sketchDeck.concat(shuffleArr(fresh));
 }
 var w=sketchDeck.shift();
-offeredSketch.push(w);offeredWords.push(w);
+offeredSketch.push(w);offeredWords.push(w);offeredHashes[hashStr(w)]=1;
 if(offeredSketch.length>1000)offeredSketch=offeredSketch.slice(-200);
 return WORDS.filter(function(x){return x.w===w;})[0]||{w:w,c:"简笔画",d:1};
 }
@@ -1643,7 +1994,10 @@ $("btn-start").disabled=!S.isHost||onlineCount<2;
 $("btn-start").textContent=S.isHost?(onlineCount<2?"等朋友入座后开始（至少2人）":"开始游戏"):"等房主开始…";
 $("lobby-tip").textContent=S.mode==="single"?"选好限时和轮数，点开始":
 (S.isHost?"把房间号发到群里，朋友输号入座；有人掉线可点其名字旁的「踢出」，空位后来者输房间号补位":
-"已入座，等房主开始游戏");
+(!S.joined?(S.joinWarned?
+"还没连上房主：确认房间号没错、房主已建房。正在自动重试，也可以点「离开房间」后重新加入":
+(S.pendingClaim?"正在恢复房主身份…":"正在进入房间…")):
+"已入座，等房主开始游戏"));
 $("btn-copy-invite").style.display=S.mode==="single"?"none":"";
 updateNet();
 return;
@@ -1805,6 +2159,16 @@ if(S.isHost)S.players.forEach(function(p){if(p.lastSeen)p.lastSeen+=gap-1000;});
 else if(S.lastHostAt)S.lastHostAt+=gap-1000;
 }
 if(S.isHost){
+if(S.awaitingWordUntil&&S.phase==="drawing"&&!S.word){
+if(now>S.awaitingWordUntil){
+S.awaitingWordUntil=0;
+sysMsg("本轮题目无法恢复，本轮作废，换下一位画手");
+S.round++;hostNextRound();
+}else if(now-lastWordReqAt>3000){
+lastWordReqAt=now;
+publish({type:"wordReq",to:S.drawerId,round:S.round,game:S.gameId});
+}
+}
 var d=drawer();
 var dSilence=d&&!d.bot&&d.id!==S.meId?now-(d.lastSeen||now):0;
 if(S.phase==="choosing"&&d&&d.left&&dSilence>8000){
@@ -1880,8 +2244,30 @@ if(S.missingSince&&now-S.missingSince>10000){
 goHomeWithMsg("你已不在房间里（被房主移出，或掉线太久被清理）。本局不能用同昵称重新加入，可以等下一局。");
 return;
 }
+/* 加入超时明确反馈：不再无限「正在加入」，自动重试并说明可能原因 */
+if(!S.joined&&S.joinStartedAt&&now-S.joinStartedAt>JOIN_TIMEOUT_MS){
+if(S.pendingClaim&&anyConnected()&&now-S.joinStartedAt>15000){
+selfRestoreAsHost();return;
+}
+if(!S.joinWarned){
+S.joinWarned=true;
+toast(anyConnected()?
+"还没连上房主：确认房间号没错、房主已建房；正在自动重试，也可以退出重进":
+"网络还没连上，正在自动重试；检查网络后也可以退出重进",4500);
+renderAll();
+}
+}
+tryTakeover(now);
 var hostSilence=S.joined?now-S.lastHostAt:0;
 $("reconnect-banner").classList.toggle("hidden",!(S.joined&&hostSilence>HOST_STALE_MS));
+$("reconnect-banner-lobby").classList.toggle("hidden",!(S.joined&&hostSilence>HOST_STALE_MS));
+if(S.joined&&hostSilence>HOST_STALE_MS){
+var btxt=hostSilence>35000?
+"房主好像掉线了，若一直不回来将自动由最早在线玩家接管房间，别关页面":
+"连接不稳定，正在自动重连…别关页面";
+$("reconnect-banner").textContent=btxt;
+$("reconnect-banner-lobby").textContent=btxt;
+}
 /* 短暂抖动先静默探活，久无消息才强制重连+回收假死通道 */
 if(S.joined&&hostSilence>HOST_UNSTABLE_MS&&now-lastForceAt>10000){
 lastForceAt=now;
@@ -1913,6 +2299,7 @@ disconnectClients();seenIds={};seenOrder=[];clearBotTimers();
 S=newState();S.meId=keepId;S.meName=keepName;
 S.mode=mode;S.room=room;S.isHost=isHost;S.phase="lobby";
 S.lastHostAt=Date.now();lastTickAt=Date.now();
+S.joinStartedAt=Date.now();offeredHashes={};lastSnapAt=0;
 lastDigestHealAt=0;lastForceAt=0;lastPingAt=0;lastStateAt=0;lastJoinAt=0;
 lastCandAt=0;lastWordAt=0;lastSyncReqAt=0;lastDigestAt=0;lastWatchdogAt=0;
 S.messages=[];S.strokes=[];redrawAll();renderMessages(true);
@@ -1933,9 +2320,12 @@ var n=getName();if(!n)return;
 S.meName=n;
 var room=String(Math.floor(100000+Math.random()*900000));
 resetForRoom("online",room,true);
-S.hostId=S.meId;
+S.hostId=S.meId;S.hostTerm=1;S.hostToken=newToken();
+S.hostTokenHash=tokenHash(S.hostToken,room);
+S.joined=true;S.wasSeated=true;
 S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,lastSeen:Date.now(),color:AV_COLORS[0]}];
-connectBrokers();renderAll();
+saveIdentity();saveHostCred();
+connectBrokers();renderAll();saveHostSnapshot(true);
 toast("房间建好了，把房间号发给朋友");
 };
 $("btn-join").onclick=function(){
@@ -1945,8 +2335,18 @@ if(!/^\d{6}$/.test(code)){toast("房间号是 6 位数字");$("joincode").focus(
 S.meName=n;
 resetForRoom("online",code,false);
 S.players=[{id:S.meId,name:n,score:0,online:true,bot:false,correct:false,color:AV_COLORS[0]}];
+saveIdentity();
+/* 本机曾是这个房间的房主：带凭据加入，客人验证后回送快照恢复房主身份 */
+var cred=loadHostCred(code);
+if(cred&&(cred.name===n||cred.hostId===S.meId)){
+S.pendingClaim={token:cred.token,term:cred.term||1};
+S.hostTerm=cred.term||1;
+S.hostTokenHash=tokenHash(cred.token,code);
+}
 connectBrokers();renderAll();
-$("lobby-tip").textContent="正在进入房间…如果一直进不去，确认房主已建房且房间号没错";
+$("lobby-tip").textContent=S.pendingClaim?
+"正在恢复房主身份…朋友还在房间里的话马上就能继续":
+"正在进入房间…如果一直进不去，确认房主已建房且房间号没错";
 };
 $("btn-single").onclick=function(){
 var n=getName();if(!n)return;
@@ -1967,7 +2367,10 @@ b.onclick=function(){if(!S.isHost)return;S.settings.per=+b.dataset.v;broadcastSt
 });
 $("btn-start").onclick=function(){if(S.isHost)hostStartGame();};
 function leaveRoom(){
-if(S.mode==="online")publish({type:S.isHost?"hostLeft":"leave"});
+if(S.mode==="online"){
+if(S.isHost){publish({type:"hostLeft",term:S.hostTerm});lsDel(LS_CRED);lsDel(LS_SNAP);}
+else publish({type:"leave"});
+}
 goHomeWithMsg("");
 }
 $("btn-leave-lobby").onclick=leaveRoom;
@@ -2021,6 +2424,14 @@ $("modal-feedback").classList.add("hidden");
 }
 };
 
+(function(){
+var idn=lsGet(LS_ID);
+if(idn&&idn.meId)S.meId=idn.meId;
+if(idn&&idn.name){S.meName=idn.name;$("nickname").value=idn.name;}
+if(idn&&idn.room)$("joincode").value=idn.room;
+var cred=lsGet(LS_CRED);
+if(cred&&cred.room&&Date.now()-(cred.at||0)<=6*3600*1000)$("joincode").value=cred.room;
+})();
 redrawAll();
 renderAll();
 window.__nhwcBooted=true;
